@@ -24,7 +24,7 @@ export default async function FriendsPage({
 }) {
   if (!isSupabaseConfigured()) {
     return (
-      <div className="mx-auto w-full max-w-5xl px-4 py-8">
+      <div className="mx-auto w-full max-w-6xl px-4 py-8">
         <SupabaseNotConfigured />
       </div>
     );
@@ -87,7 +87,7 @@ export default async function FriendsPage({
   const candidates = (candidatesData ?? []).filter((p) => !excludeIds.has(p.id));
 
   return (
-    <div className="mx-auto w-full max-w-5xl px-4 py-8">
+    <div className="mx-auto w-full max-w-6xl px-4 py-8">
       <h1 className="text-2xl font-semibold text-text-primary mb-6">Friends</h1>
 
       {/* Friends */}

@@ -10,7 +10,7 @@ export default async function LoginPage({
 }) {
   if (!isSupabaseConfigured()) {
     return (
-      <div className="mx-auto w-full max-w-5xl px-4 py-8">
+      <div className="mx-auto w-full max-w-6xl px-4 py-8">
         <SupabaseNotConfigured />
       </div>
     );
@@ -21,7 +21,7 @@ export default async function LoginPage({
   const authError = params.error === "auth";
 
   return (
-    <div className="mx-auto w-full max-w-5xl px-4 py-8">
+    <div className="mx-auto w-full max-w-6xl px-4 py-8">
       <LoginForm next={next} authError={authError} />
     </div>
   );

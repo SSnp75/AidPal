@@ -39,9 +39,10 @@ export default function ShareButton({ groupId, disabled = false }: Props) {
         className={btnBase}
       >
         <span aria-hidden="true">🔗</span>
+        <span>{copied ? "Copied!" : "Share"}</span>
       </button>
-      <span role="status" className="text-[10px] text-text-secondary">
-        {copied ? "Copied!" : ""}
+      <span role="status" className="sr-only">
+        {copied ? "Link copied" : ""}
       </span>
     </>
   );

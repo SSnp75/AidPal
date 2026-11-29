@@ -35,7 +35,7 @@ export default async function GroupDetailPage({
 }) {
   if (!isSupabaseConfigured()) {
     return (
-      <div className="mx-auto w-full max-w-5xl px-4 py-8">
+      <div className="mx-auto w-full max-w-6xl px-4 py-8">
         <SupabaseNotConfigured />
       </div>
     );
@@ -364,7 +364,7 @@ export default async function GroupDetailPage({
                       title={`View ${place} on Google Maps`}
                       className="break-words [overflow-wrap:anywhere] max-w-full text-accent underline underline-offset-2 hover:text-accent-light focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                     >
-                      📍 {place}
+                      <span aria-hidden="true">📍</span> {place}
                     </a>
                     <a
                       href={`https://earth.google.com/web/search/${q}`}
@@ -373,13 +373,17 @@ export default async function GroupDetailPage({
                       title={`View ${place} on Google Earth`}
                       className="rounded-full bg-secondary px-2 py-0.5 text-text-primary underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                     >
-                      🌍 Earth
+                      <span aria-hidden="true">🌍</span> Earth
                     </a>
                   </span>
                 );
               })()
             ) : (
-              group.scope === "global" && <span>🌍 Global</span>
+              group.scope === "global" && (
+                <span>
+                  <span aria-hidden="true">🌍</span> Global
+                </span>
+              )
             )}
           </div>
 

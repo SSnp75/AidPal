@@ -29,7 +29,7 @@ interface NewGroupItem {
 export default async function HomePage() {
   if (!isSupabaseConfigured()) {
     return (
-      <div className="mx-auto w-full max-w-5xl px-4 py-8">
+      <div className="mx-auto w-full max-w-6xl px-4 py-8">
         <section className="text-center py-16">
           <h1 className="text-4xl font-bold text-accent mb-4">
             Welcome to aidPAL

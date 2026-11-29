@@ -9,7 +9,7 @@ import type { Post, Profile } from "@/types/db";
 export default async function SavedPage() {
   if (!isSupabaseConfigured()) {
     return (
-      <div className="mx-auto w-full max-w-5xl px-4 py-8">
+      <div className="mx-auto w-full max-w-6xl px-4 py-8">
         <SupabaseNotConfigured />
       </div>
     );
@@ -33,7 +33,7 @@ export default async function SavedPage() {
 
   if (ids.length === 0) {
     return (
-      <div className="mx-auto w-full max-w-5xl px-4 py-8">
+      <div className="mx-auto w-full max-w-6xl px-4 py-8">
         <h1 className="text-2xl font-semibold text-text-primary mb-6">Saved</h1>
         <p className="text-text-secondary">Nothing saved yet.</p>
       </div>
@@ -69,7 +69,7 @@ export default async function SavedPage() {
     .filter((p): p is Post => Boolean(p));
 
   return (
-    <div className="mx-auto w-full max-w-5xl px-4 py-8">
+    <div className="mx-auto w-full max-w-6xl px-4 py-8">
       <h1 className="text-2xl font-semibold text-text-primary mb-6">Saved</h1>
 
       {entries.length === 0 ? (

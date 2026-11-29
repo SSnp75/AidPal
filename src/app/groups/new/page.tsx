@@ -8,7 +8,7 @@ import type { Country, GroupCategory } from "@/types/db";
 export default async function NewGroupPage() {
   if (!isSupabaseConfigured()) {
     return (
-      <div className="mx-auto w-full max-w-5xl px-4 py-8">
+      <div className="mx-auto w-full max-w-6xl px-4 py-8">
         <SupabaseNotConfigured />
       </div>
     );
@@ -35,7 +35,7 @@ export default async function NewGroupPage() {
   ]);
 
   return (
-    <div className="mx-auto w-full max-w-5xl px-4 py-8">
+    <div className="mx-auto w-full max-w-6xl px-4 py-8">
       <NewGroupForm countries={countries ?? []} categories={categories ?? []} />
     </div>
   );

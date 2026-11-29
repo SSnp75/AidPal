@@ -6,7 +6,7 @@ export const metadata = {
 
 export default function VerifiedPage() {
   return (
-    <div className="mx-auto w-full max-w-5xl px-4 py-8">
+    <div className="mx-auto w-full max-w-6xl px-4 py-8">
       <div className="mx-auto flex max-w-md flex-col items-center gap-6 py-16 text-center">
         <div
           className="flex h-16 w-16 items-center justify-center rounded-full bg-success/15 text-success"

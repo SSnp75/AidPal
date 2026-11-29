@@ -31,7 +31,7 @@ export default async function EventDetailPage({
 }) {
   if (!isSupabaseConfigured()) {
     return (
-      <div className="mx-auto w-full max-w-5xl px-4 py-8">
+      <div className="mx-auto w-full max-w-6xl px-4 py-8">
         <SupabaseNotConfigured />
       </div>
     );
@@ -163,7 +163,7 @@ export default async function EventDetailPage({
   const endsLabel = fmt(event.ends_at);
 
   return (
-    <div className="mx-auto w-full max-w-5xl px-4 py-8">
+    <div className="mx-auto w-full max-w-6xl px-4 py-8">
       {/* Header */}
       <header className="rounded-2xl border border-border bg-card p-5">
         <div className="flex items-start justify-between gap-3">

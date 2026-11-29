@@ -8,7 +8,7 @@ import ProfileEditForm from "./ProfileEditForm";
 export default async function ProfileEditPage() {
   if (!isSupabaseConfigured()) {
     return (
-      <div className="mx-auto w-full max-w-5xl px-4 py-8">
+      <div className="mx-auto w-full max-w-6xl px-4 py-8">
         <SupabaseNotConfigured />
       </div>
     );
@@ -28,7 +28,7 @@ export default async function ProfileEditPage() {
     .single<Profile>();
 
   return (
-    <div className="mx-auto w-full max-w-5xl px-4 py-8">
+    <div className="mx-auto w-full max-w-6xl px-4 py-8">
       <ProfileEditForm
         initial={{
           displayName: profile?.display_name ?? "",

@@ -64,7 +64,11 @@ function GroupCard({
             {g.city ? ` · ${g.city}` : ""}
           </span>
         )}
-        {!c && g.scope === "global" && <span>🌍 Global</span>}
+        {!c && g.scope === "global" && (
+          <span>
+            <span aria-hidden="true">🌍</span> Global
+          </span>
+        )}
       </div>
       {g.description && (
         <p className="mt-2 line-clamp-2 text-sm text-text-secondary">
@@ -82,7 +86,7 @@ export default async function BrowseGroupsPage({
 }) {
   if (!isSupabaseConfigured()) {
     return (
-      <div className="mx-auto w-full max-w-7xl px-4 py-8">
+      <div className="mx-auto w-full max-w-6xl px-4 py-8">
         <SupabaseNotConfigured />
       </div>
     );
@@ -194,7 +198,7 @@ export default async function BrowseGroupsPage({
   const hasFilter = Boolean(country || category || q);
 
   return (
-    <div className="mx-auto w-full max-w-7xl px-4 py-8">
+    <div className="mx-auto w-full max-w-6xl px-4 py-8">
       <div className="mb-6 flex items-center justify-between gap-3">
         <h1 className="text-2xl font-semibold text-text-primary">
           Browse Groups
@@ -334,7 +338,7 @@ export default async function BrowseGroupsPage({
       {globalGroups.length > 0 && (
         <section className="mt-10">
           <h2 className="mb-3 text-lg font-semibold text-text-primary">
-            🌍 Global &amp; online groups
+            <span aria-hidden="true">🌍</span> Global &amp; online groups
           </h2>
           <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
             {globalGroups.map((g) => (

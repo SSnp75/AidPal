@@ -9,7 +9,7 @@ import type { Activity } from "@/types/db";
 export default async function ActivityPage() {
   if (!isSupabaseConfigured()) {
     return (
-      <div className="mx-auto w-full max-w-5xl px-4 py-8">
+      <div className="mx-auto w-full max-w-6xl px-4 py-8">
         <SupabaseNotConfigured />
       </div>
     );
@@ -98,7 +98,7 @@ export default async function ActivityPage() {
   }
 
   return (
-    <div className="mx-auto w-full max-w-5xl px-4 py-8">
+    <div className="mx-auto w-full max-w-6xl px-4 py-8">
       <h1 className="text-2xl font-semibold text-text-primary mb-6">
         My Activity
       </h1>

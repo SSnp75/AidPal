@@ -8,7 +8,7 @@ import type { Profile } from "@/types/db";
 export default async function ProfilePage() {
   if (!isSupabaseConfigured()) {
     return (
-      <div className="mx-auto w-full max-w-5xl px-4 py-8">
+      <div className="mx-auto w-full max-w-6xl px-4 py-8">
         <SupabaseNotConfigured />
       </div>
     );
@@ -30,7 +30,7 @@ export default async function ProfilePage() {
   if (!profile) redirect("/profile/edit");
 
   return (
-    <div className="mx-auto w-full max-w-5xl px-4 py-8">
+    <div className="mx-auto w-full max-w-6xl px-4 py-8">
       <div className="mx-auto max-w-lg">
         <h1 className="text-2xl font-bold text-teal-400 mb-6">Your Profile</h1>
 

@@ -8,7 +8,7 @@ import { fetchTrendingPosts } from "@/lib/feed";
 export default async function TrendingPage() {
   if (!isSupabaseConfigured()) {
     return (
-      <div className="mx-auto w-full max-w-5xl px-4 py-8">
+      <div className="mx-auto w-full max-w-6xl px-4 py-8">
         <SupabaseNotConfigured />
       </div>
     );
@@ -24,7 +24,7 @@ export default async function TrendingPage() {
   const posts = await fetchTrendingPosts(supabase, { days: 7, limit: 30 });
 
   return (
-    <div className="mx-auto w-full max-w-5xl px-4 py-8">
+    <div className="mx-auto w-full max-w-6xl px-4 py-8">
       <h1 className="text-2xl font-semibold text-text-primary">Trending</h1>
       <p className="mt-1 text-text-secondary">
         Top posts from the last 7 days.

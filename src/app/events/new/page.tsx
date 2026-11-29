@@ -11,7 +11,7 @@ export default async function NewEventPage({
 }) {
   if (!isSupabaseConfigured()) {
     return (
-      <div className="mx-auto w-full max-w-5xl px-4 py-8">
+      <div className="mx-auto w-full max-w-6xl px-4 py-8">
         <SupabaseNotConfigured />
       </div>
     );
@@ -41,7 +41,7 @@ export default async function NewEventPage({
     groupId && viewerGroups.some((g) => g.id === groupId) ? groupId : undefined;
 
   return (
-    <div className="mx-auto w-full max-w-5xl px-4 py-8">
+    <div className="mx-auto w-full max-w-6xl px-4 py-8">
       <h1 className="mb-6 text-2xl font-semibold text-text-primary">
         Create an event
       </h1>
