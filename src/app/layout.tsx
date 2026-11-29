@@ -48,11 +48,18 @@ export default function RootLayout({
   children: React.ReactNode;
 }) {
   return (
+    // suppressHydrationWarning: browser extensions (e.g. Weava) inject
+    // attributes onto <html>/<body> before React hydrates. This only silences
+    // the mismatch check on these two elements; their content is unaffected.
     <html
       lang="en"
+      suppressHydrationWarning
       className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
     >
-      <body className="min-h-full flex flex-col bg-background text-foreground">
+      <body
+        suppressHydrationWarning
+        className="min-h-full flex flex-col bg-background text-foreground"
+      >
         <NavBar />
         {/* pb-20 on mobile reserves space for the fixed bottom tab bar so the
             last item is never covered; no padding at >=992px (bar hidden). */}
