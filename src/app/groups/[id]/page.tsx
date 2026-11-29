@@ -417,7 +417,7 @@ export default async function GroupDetailPage({
         <section>
           <h2 className="text-lg font-semibold text-text-primary mb-3">Posts</h2>
           {!posts || posts.length === 0 ? (
-            <p className="text-text-secondary">No posts yet.</p>
+            <p className="text-text-secondary">No posts yet. Be the first to share something with this group.</p>
           ) : (
             <ul className="max-h-[70vh] space-y-3 overflow-y-auto rounded-xl border border-border p-2">
               {posts.map((post) => {
@@ -565,14 +565,6 @@ export default async function GroupDetailPage({
         </main>
 
         <aside className="order-last space-y-4 min-[992px]:order-none lg:sticky lg:top-8 lg:self-start">
-          {/* Create a new group — quick access from within a group. */}
-          <Link
-            href="/groups/new"
-            className="flex w-full items-center justify-center gap-2 rounded-xl border border-border bg-card px-4 py-2.5 text-sm font-medium text-text-primary transition-colors hover:bg-side-card focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
-          >
-            + Create a Group
-          </Link>
-
           {/* Member-only Create Event entry — relocated to the right sidebar
               (additive — muted tokens). */}
           {user && isMember && (

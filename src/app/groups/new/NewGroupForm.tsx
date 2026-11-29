@@ -82,6 +82,9 @@ export default function NewGroupForm({
           </p>
         )}
 
+        <h2 className="border-b border-border pb-1 text-xs font-semibold uppercase tracking-wide text-text-secondary">
+          Basics
+        </h2>
         <div>
           <label htmlFor="name" className={labelClass}>
             Group name
@@ -188,6 +191,9 @@ export default function NewGroupForm({
           )}
         </div>
 
+        <h2 className="border-b border-border pb-1 pt-2 text-xs font-semibold uppercase tracking-wide text-text-secondary">
+          Where
+        </h2>
         <div>
           <label htmlFor="country-input" className={labelClass}>
             Country (optional)
@@ -254,6 +260,9 @@ export default function NewGroupForm({
           )}
         </div>
 
+        <h2 className="border-b border-border pb-1 pt-2 text-xs font-semibold uppercase tracking-wide text-text-secondary">
+          Settings
+        </h2>
         <div>
           <label htmlFor="scope" className={labelClass}>
             Scope

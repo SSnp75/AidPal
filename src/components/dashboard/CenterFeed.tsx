@@ -95,7 +95,7 @@ export default function CenterFeed({
       </div>
       {latestPosts.length === 0 ? (
         <p className="rounded-2xl border border-border bg-card p-5 text-sm text-text-secondary">
-          No posts yet. Join a group and start sharing.
+          No posts yet. Browse groups to join, then share your first post.
         </p>
       ) : (
         /* One vertical scroll box for all latest content. */

@@ -111,7 +111,9 @@ export default function ReactionBar({
             <span aria-hidden="true" className="text-[14px] leading-none">
               {glyph}
             </span>
-            <span>{counts[type]}</span>
+            <span>
+              {REACTIONS.find((r) => r.type === type)!.label} {counts[type]}
+            </span>
           </button>
         );
       })}
