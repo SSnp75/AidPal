@@ -357,25 +357,14 @@ export default async function GroupDetailPage({
                     {/* When a precise location is set, show it as the clickable
                         label so the exact entry is visible, not hidden behind a
                         generic chip. */}
-                    {group.location_query && (
-                      <a
-                        href={`https://www.google.com/maps/search/?api=1&query=${q}`}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        title={`View ${place} on Google Maps`}
-                        className="break-words [overflow-wrap:anywhere] max-w-full text-accent underline underline-offset-2 hover:text-accent-light focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
-                      >
-                        📍 {group.location_query}
-                      </a>
-                    )}
                     <a
                       href={`https://www.google.com/maps/search/?api=1&query=${q}`}
                       target="_blank"
                       rel="noopener noreferrer"
                       title={`View ${place} on Google Maps`}
-                      className="rounded-full bg-secondary px-2 py-0.5 text-text-primary underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                      className="break-words [overflow-wrap:anywhere] max-w-full text-accent underline underline-offset-2 hover:text-accent-light focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                     >
-                      🗺️ Maps
+                      📍 {place}
                     </a>
                     <a
                       href={`https://earth.google.com/web/search/${q}`}
@@ -576,17 +565,6 @@ export default async function GroupDetailPage({
         </main>
 
         <aside className="order-last space-y-4 min-[992px]:order-none lg:sticky lg:top-8 lg:self-start">
-          {/* AI thinks — placeholder for upcoming AI insights on this issue. */}
-          <section className="min-h-[25vh] rounded-2xl border border-side-border bg-side-card p-4">
-            <h2 className="mb-1 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-text-secondary">
-              <span aria-hidden="true">🤖</span> AI thinks
-            </h2>
-            <p className="text-sm text-text-secondary/80">
-              AI insights about this issue are coming soon — summaries,
-              suggested actions, and who might help.
-            </p>
-          </section>
-
           {/* Create a new group — quick access from within a group. */}
           <Link
             href="/groups/new"

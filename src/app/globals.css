@@ -9,7 +9,7 @@
   --accent: #4a5568;          /* primary action — muted slate */
   --accent-light: #636e7f;    /* hover */
   --text-primary: #1a1a1a;
-  --text-secondary: #6b7280;
+  --text-secondary: #525b68; /* ~5.8:1 on the #e9eaec background (WCAG AA) */
   --success: #5b9a8b;
   --side-card: #eef2fb;       /* faint blue for side columns */
   --side-border: #d7e0f2;

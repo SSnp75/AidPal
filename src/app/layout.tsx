@@ -3,6 +3,7 @@ import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
 import NavBar from "@/components/NavBar";
 import MobileTabBar from "@/components/MobileTabBar";
+import ServiceWorkerRegister from "@/components/ServiceWorkerRegister";
 
 const geistSans = Geist({
   variable: "--font-geist-sans",
@@ -18,14 +19,27 @@ export const metadata: Metadata = {
   title: "aidPAL — Community Good, Organized",
   description:
     "A social network that turns community goodwill into organized action.",
+  // The manifest is linked automatically from src/app/manifest.ts.
+  icons: {
+    icon: [{ url: "/icons/icon-192.png", sizes: "192x192", type: "image/png" }],
+    apple: "/icons/apple-touch-icon.png",
+  },
+  // iOS home-screen web app: opens full-screen with the right title.
+  appleWebApp: {
+    capable: true,
+    title: "aidPAL",
+    statusBarStyle: "default",
+  },
 };
 
 // viewportFit: "cover" emits viewport-fit=cover so env(safe-area-inset-*)
 // resolves on notched devices; progressive enhancement everywhere else.
+// themeColor tints the browser/Android address bar to match the slate accent.
 export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
   viewportFit: "cover",
+  themeColor: "#4a5568",
 };
 
 export default function RootLayout({
@@ -46,6 +60,7 @@ export default function RootLayout({
           {children}
         </main>
         <MobileTabBar />
+        <ServiceWorkerRegister />
       </body>
     </html>
   );

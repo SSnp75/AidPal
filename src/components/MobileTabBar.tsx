@@ -21,7 +21,7 @@ const TABS = [
   { href: "/groups", label: "Groups", Icon: GroupsIcon },
   { href: "/messages", label: "Messages", Icon: MessagesIcon },
   { href: "/events", label: "Events", Icon: EventsIcon },
-  { href: "/profile/edit", label: "You", Icon: SettingsIcon },
+  { href: "/profile", label: "Profile", Icon: SettingsIcon },
 ] as const;
 
 export default function MobileTabBar() {

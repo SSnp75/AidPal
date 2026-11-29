@@ -8,8 +8,6 @@ import RightSidebar from "@/components/dashboard/RightSidebar";
 import MyEventsPanel from "@/components/MyEventsPanel";
 import {
   samplePosts,
-  sampleTrending,
-  sampleSuggestions,
   type SamplePost,
 } from "@/lib/sampleFeed";
 import { fetchFeedPosts, rankByEngagement } from "@/lib/feed";
@@ -207,6 +205,30 @@ export default async function HomePage() {
   // Fall back to sample data when there are no real posts.
   const useRealFeed = latestPosts.length > 0;
 
+  // Trending tags: the tags used by the most groups. Real data, limited by RLS
+  // to groups this viewer can read. Empty on failure (card is then hidden).
+  let trendingTags: { tag: string; postCount: number }[] = [];
+  try {
+    const tagClient = await createClient();
+    const { data: tagRows } = await tagClient
+      .from("group_tags")
+      .select("group_id, tag")
+      .limit(1000)
+      .returns<{ group_id: string; tag: string }[]>();
+    const groupsByTag = new Map<string, Set<string>>();
+    for (const r of tagRows ?? []) {
+      const set = groupsByTag.get(r.tag) ?? new Set<string>();
+      set.add(r.group_id);
+      groupsByTag.set(r.tag, set);
+    }
+    trendingTags = [...groupsByTag.entries()]
+      .map(([tag, ids]) => ({ tag: `#${tag}`, postCount: ids.size }))
+      .sort((a, b) => b.postCount - a.postCount)
+      .slice(0, 5);
+  } catch {
+    trendingTags = [];
+  }
+
   // Presentational sample stats (no backend counts).
   const stats = { posts: 128, followers: 2140, following: 312 };
 
@@ -284,8 +306,7 @@ export default async function HomePage() {
           <MyEventsPanel />
 
           <RightSidebar
-            trending={sampleTrending}
-            suggestions={sampleSuggestions}
+            trending={trendingTags}
             createdGroups={createdGroups}
             interestedGroups={interestedGroups}
             memberGroups={memberGroups}
