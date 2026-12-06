@@ -2684,3 +2684,228 @@ insert into public.friend_of_places (kind, name, country_code) values
   ('city', 'Jakarta', 'ID'),
   ('city', 'Manila', 'PH')
 on conflict do nothing;
+
+-- ============================================================
+-- FEAT-005: content reports, platform admin review, status guard triggers.
+-- Admin bootstrap (run by the owner in the SQL editor; this file does not grant admin):
+--   update public.profiles set is_admin = true where id = '<your-user-uuid>';
+-- ============================================================
+
+-- Platform admin flag. Only an existing admin can change it from the app; the SQL
+-- editor (auth.uid() is null) can set it. See guard_profile_is_admin below.
+alter table public.profiles add column if not exists is_admin boolean not null default false;
+
+create or replace function public.is_platform_admin()
+returns boolean
+language sql
+security definer
+set search_path = public
+stable
+as $$
+  select coalesce((select p.is_admin from profiles p where p.id = auth.uid()), false);
+$$;
+
+create or replace function public.guard_profile_is_admin()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  if auth.uid() is not null
+     and new.is_admin is distinct from old.is_admin
+     and not public.is_platform_admin() then
+    raise exception 'only a platform admin can change is_admin' using errcode = '42501';
+  end if;
+  return new;
+end; $$;
+
+drop trigger if exists profiles_guard_is_admin on public.profiles;
+create trigger profiles_guard_is_admin
+  before update of is_admin on public.profiles
+  for each row execute function public.guard_profile_is_admin();
+
+-- Suspended events are hidden from everyone except the creator and platform admins.
+alter table public.events add column if not exists status text not null default 'active'
+  check (status in ('active','suspended'));
+
+-- can_read_event: same signature, replaced in place. Keeps the FEAT-003 public branch
+-- (no sign-in needed) and adds the status gate: active, or creator, or platform admin.
+create or replace function public.can_read_event(eid uuid)
+returns boolean
+language sql
+security definer
+set search_path = public
+stable
+as $$
+  select exists (
+    select 1 from events e
+    where e.id = eid
+      and (e.status = 'active' or e.creator_id = auth.uid() or public.is_platform_admin())
+      and (
+        e.scope = 'public'
+        or (e.scope = 'group' and public.can_read_group(e.group_id))
+        or (
+          e.scope = 'individual' and (
+            e.creator_id = auth.uid()
+            or exists (
+              select 1 from event_tasks t
+              where t.event_id = e.id and t.assignee_id = auth.uid()
+            )
+            or exists (
+              select 1 from event_volunteers v
+              where v.event_id = e.id and v.user_id = auth.uid()
+            )
+          )
+        )
+      )
+  );
+$$;
+
+-- Status guard. Only platform admins and the owner or moderators of the target's group
+-- may change status. Authors (and any other signed-in user) are blocked. Events with no
+-- group (individual and public) are changeable by platform admins only.
+-- SQL editor and service role (auth.uid() is null) are not restricted.
+create or replace function public.guard_content_status()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_group uuid;
+begin
+  if auth.uid() is null or new.status is not distinct from old.status then
+    return new;
+  end if;
+  if public.is_platform_admin() then
+    return new;
+  end if;
+  if tg_table_name = 'posts' then
+    v_group := new.group_id;
+  elsif tg_table_name = 'comments' then
+    select p.group_id into v_group from posts p where p.id = new.post_id;
+  elsif tg_table_name = 'groups' then
+    v_group := new.id;
+  elsif tg_table_name = 'events' then
+    v_group := new.group_id;
+  end if;
+  if v_group is not null and public.can_moderate_group(v_group) then
+    return new;
+  end if;
+  raise exception 'only a group moderator or platform admin can change status' using errcode = '42501';
+end; $$;
+
+drop trigger if exists posts_guard_status on public.posts;
+create trigger posts_guard_status
+  before update of status on public.posts
+  for each row execute function public.guard_content_status();
+
+drop trigger if exists comments_guard_status on public.comments;
+create trigger comments_guard_status
+  before update of status on public.comments
+  for each row execute function public.guard_content_status();
+
+drop trigger if exists groups_guard_status on public.groups;
+create trigger groups_guard_status
+  before update of status on public.groups
+  for each row execute function public.guard_content_status();
+
+drop trigger if exists events_guard_status on public.events;
+create trigger events_guard_status
+  before update of status on public.events
+  for each row execute function public.guard_content_status();
+
+-- Reports. A user reports a post (including its photo or video), a comment, or an event.
+-- One report per user per item. Platform admins review them through admin_review_target.
+create table if not exists public.reports (
+  id          uuid primary key default gen_random_uuid(),
+  reporter_id uuid not null references public.profiles(id) on delete cascade,
+  target_type text not null check (target_type in ('post','comment','event')),
+  target_id   uuid not null,
+  reason      text not null check (reason in ('spam','harassment','hate','violence','unsafe','other')),
+  details     text check (details is null or char_length(details) <= 500),
+  status      text not null default 'open' check (status in ('open','resolved','dismissed')),
+  created_at  timestamptz not null default now(),
+  resolved_at timestamptz,
+  resolved_by uuid references public.profiles(id) on delete set null,
+  unique (reporter_id, target_type, target_id)
+);
+
+create index if not exists reports_status_created_idx on public.reports (status, created_at);
+
+alter table public.reports enable row level security;
+
+drop policy if exists reports_insert on public.reports;
+create policy reports_insert on public.reports
+  for insert to authenticated
+  with check (
+    reporter_id = auth.uid()
+    and status = 'open'
+    and case target_type
+          when 'post' then public.can_read_post(target_id)
+          when 'comment' then public.can_read_comment(target_id)
+          when 'event' then public.can_read_event(target_id)
+          else false
+        end
+  );
+
+drop policy if exists reports_select on public.reports;
+create policy reports_select on public.reports
+  for select to authenticated
+  using (reporter_id = auth.uid() or public.is_platform_admin());
+
+drop policy if exists reports_update on public.reports;
+create policy reports_update on public.reports
+  for update to authenticated
+  using (public.is_platform_admin())
+  with check (public.is_platform_admin());
+
+-- Admin review of one target. suspend sets status to 'suspended' and resolves open
+-- reports; restore sets 'active' and dismisses open reports; dismiss only dismisses
+-- open reports. Runs as definer so it can change status on any row.
+create or replace function public.admin_review_target(_target_type text, _target_id uuid, _action text)
+returns boolean
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_status text;
+  v_rows integer;
+begin
+  if not public.is_platform_admin() then
+    raise exception 'not a platform admin' using errcode = '42501';
+  end if;
+  if _target_type not in ('post','comment','event') then
+    raise exception 'invalid target type' using errcode = '22023';
+  end if;
+  if _action not in ('suspend','restore','dismiss') then
+    raise exception 'invalid action' using errcode = '22023';
+  end if;
+
+  if _action in ('suspend','restore') then
+    v_status := case when _action = 'suspend' then 'suspended' else 'active' end;
+    if _target_type = 'post' then
+      update posts set status = v_status where id = _target_id;
+    elsif _target_type = 'comment' then
+      update comments set status = v_status where id = _target_id;
+    else
+      update events set status = v_status where id = _target_id;
+    end if;
+    get diagnostics v_rows = row_count;
+    if v_rows = 0 then
+      raise exception 'target not found' using errcode = 'P0002';
+    end if;
+  end if;
+
+  update reports
+     set status = case when _action = 'suspend' then 'resolved' else 'dismissed' end,
+         resolved_by = auth.uid(),
+         resolved_at = now()
+   where target_type = _target_type
+     and target_id = _target_id
+     and status = 'open';
+
+  return true;
+end; $$;
