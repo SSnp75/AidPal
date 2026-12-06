@@ -20,7 +20,9 @@ export interface SamplePost {
   myReaction: "like" | "love" | "dislike" | null;
   bookmarked: boolean;
   joinedGroup: boolean; // viewer is already a member of this post's group
-  imageUrl?: string; // public URL of the post's first image, when present
+  imageUrl?: string; // public URL of the post's first media file, when present
+  mediaType?: "image" | "video"; // kind of the file at imageUrl
+  views?: number; // distinct signed-in viewers, real posts only
 }
 
 export interface TrendingItem {

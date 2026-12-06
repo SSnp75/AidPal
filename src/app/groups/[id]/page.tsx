@@ -16,6 +16,8 @@ import PostBody from "@/components/PostBody";
 import MyEventsPanel from "@/components/MyEventsPanel";
 import PostCard from "@/components/dashboard/PostCard";
 import { fetchPostsByGroups } from "@/lib/feed";
+import { isVideoMimeType } from "@/lib/validation";
+import ViewTracker from "@/components/ViewTracker";
 import OpenGroupChatButton from "./OpenGroupChatButton";
 import RelatedGroups from "./RelatedGroups";
 import TagEditor from "./TagEditor";
@@ -219,7 +221,7 @@ export default async function GroupDetailPage({
   const postIds = (posts ?? []).map((p) => p.id);
 
   // Media, comments, reactions, author profiles for these posts
-  const [mediaRes, commentsRes, reactionsRes, authorsRes, bookmarksRes] = await Promise.all([
+  const [mediaRes, commentsRes, reactionsRes, authorsRes, bookmarksRes, viewsRes] = await Promise.all([
     postIds.length
       ? supabase.from("media").select("*").in("post_id", postIds).returns<Media[]>()
       : Promise.resolve({ data: [] as Media[] }),
@@ -258,6 +260,13 @@ export default async function GroupDetailPage({
           .in("post_id", postIds)
           .returns<{ post_id: string }[]>()
       : Promise.resolve({ data: [] as { post_id: string }[] }),
+    postIds.length
+      ? supabase
+          .from("post_views")
+          .select("post_id")
+          .in("post_id", postIds)
+          .returns<{ post_id: string }[]>()
+      : Promise.resolve({ data: [] as { post_id: string }[] }),
   ]);
 
   const mediaByPost = new Map<string, Media>();
@@ -290,6 +299,12 @@ export default async function GroupDetailPage({
   const bookmarkedSet = new Set(
     (bookmarksRes.data ?? []).map((b) => b.post_id)
   );
+
+  // One row per signed-in viewer per post, so the row count is the view count.
+  const viewCount = new Map<string, number>();
+  for (const v of viewsRes.data ?? []) {
+    viewCount.set(v.post_id, (viewCount.get(v.post_id) ?? 0) + 1);
+  }
 
   function publicUrl(path: string): string {
     return supabase.storage.from("media").getPublicUrl(path).data.publicUrl;
@@ -424,6 +439,7 @@ export default async function GroupDetailPage({
         {/* Posts */}
         <section>
           <h2 className="text-lg font-semibold text-text-primary mb-3">Posts</h2>
+          <ViewTracker postIds={postIds} />
           {!posts || posts.length === 0 ? (
             <p className="text-text-secondary">No posts yet. Be the first to share something with this group.</p>
           ) : (
@@ -468,7 +484,17 @@ export default async function GroupDetailPage({
                       />
                     )}
 
-                    {media && (
+                    {media && isVideoMimeType(media.mime_type) && (
+                      <video
+                        src={publicUrl(media.storage_path)}
+                        aria-label={`Video posted by ${authorName} in ${group.name}`}
+                        controls
+                        playsInline
+                        preload="metadata"
+                        className="mb-1.5 w-full max-h-[42rem] rounded-lg bg-black"
+                      />
+                    )}
+                    {media && !isVideoMimeType(media.mime_type) && (
                       <img
                         src={publicUrl(media.storage_path)}
                         alt={`Image posted by ${authorName} in ${group.name}`}
@@ -482,6 +508,11 @@ export default async function GroupDetailPage({
                         initialCounts={reactionInfo.counts}
                         initialMine={reactionInfo.mine}
                       />
+                      <span className="flex items-center gap-0.5 px-2 py-1.5 text-[10px] leading-none text-text-secondary">
+                        <span aria-hidden="true" className="text-[14px] leading-none">👁</span>{" "}
+                        {viewCount.get(post.id) ?? 0}
+                        <span className="sr-only"> views</span>
+                      </span>
                       <BookmarkButton
                         postId={post.id}
                         initialBookmarked={bookmarkedSet.has(post.id)}

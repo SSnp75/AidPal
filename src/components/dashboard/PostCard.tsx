@@ -45,7 +45,17 @@ export default function PostCard({ post }: { post: SamplePost }) {
       )}
 
       {/* Post image — edge-to-edge (full-bleed), only when present (EC-9) */}
-      {post.imageUrl && (
+      {post.imageUrl && post.mediaType === "video" && (
+        <video
+          src={post.imageUrl}
+          aria-label={`Video posted by ${post.authorName}`}
+          controls
+          playsInline
+          preload="metadata"
+          className="mt-1.5 w-full max-h-[42rem] rounded-lg bg-black"
+        />
+      )}
+      {post.imageUrl && post.mediaType !== "video" && (
         <img
           src={post.imageUrl}
           alt={`Image posted by ${post.authorName}`}
@@ -94,6 +104,13 @@ export default function PostCard({ post }: { post: SamplePost }) {
             <span aria-hidden="true" className="text-[14px] leading-none">💬</span>{" "}
             {post.comments}
           </button>
+        )}
+        {post.isReal && (
+          <span className="flex items-center gap-0.5 px-2 py-1.5 min-[992px]:px-1 min-[992px]:py-0.5 text-[10px] leading-none text-text-secondary">
+            <span aria-hidden="true" className="text-[14px] leading-none">👁</span>{" "}
+            {post.views ?? 0}
+            <span className="sr-only"> views</span>
+          </span>
         )}
         <BookmarkButton
           postId={post.id}

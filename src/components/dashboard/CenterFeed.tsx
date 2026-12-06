@@ -1,5 +1,6 @@
 import Avatar from "./Avatar";
 import PostCard from "./PostCard";
+import ViewTracker from "@/components/ViewTracker";
 import type { SamplePost } from "@/lib/sampleFeed";
 
 export default function CenterFeed({
@@ -11,8 +12,14 @@ export default function CenterFeed({
   latestPosts: SamplePost[];
   trendingPosts: SamplePost[];
 }) {
+  const viewedPostIds = [...trendingPosts, ...latestPosts]
+    .filter((post) => post.isReal)
+    .map((post) => post.id);
+
   return (
     <section className="flex flex-col gap-3">
+      <ViewTracker postIds={viewedPostIds} />
+
       {/* Create-post composer */}
       <div className="rounded-2xl border border-border bg-card p-5">
         <div className="flex gap-3">
@@ -39,13 +46,6 @@ export default function CenterFeed({
               className="flex items-center gap-1.5 rounded-full bg-secondary px-3 py-1.5 text-xs text-text-secondary transition-colors disabled:cursor-not-allowed disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
             >
               <span aria-hidden="true">📷</span> Photo
-            </button>
-            <button
-              type="button"
-              disabled
-              className="flex items-center gap-1.5 rounded-full bg-secondary px-3 py-1.5 text-xs text-text-secondary transition-colors disabled:cursor-not-allowed disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
-            >
-              <span aria-hidden="true">🎬</span> Video
             </button>
             <button
               type="button"

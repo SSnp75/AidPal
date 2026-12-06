@@ -14,6 +14,8 @@ import {
   coerceIsPrivate,
   isReactionType,
   extractTagsFromBody,
+  isVideoMimeType,
+  MAX_VIDEO_FILE_SIZE,
 } from "@/lib/validation";
 import { buildMediaKey } from "@/lib/storage-path";
 
@@ -213,6 +215,34 @@ describe("buildMediaKey", () => {
     expect(
       buildMediaKey("g1", "p1", "f1", "image/gif")
     ).toBe("group/g1/p1/f1.gif");
+  });
+  it("builds correct key for mp4", () => {
+    expect(
+      buildMediaKey("g1", "p1", "f1", "video/mp4")
+    ).toBe("group/g1/p1/f1.mp4");
+  });
+  it("builds correct key for webm", () => {
+    expect(
+      buildMediaKey("g1", "p1", "f1", "video/webm")
+    ).toBe("group/g1/p1/f1.webm");
+  });
+});
+
+/* ── video MIME and size ── */
+describe("isVideoMimeType", () => {
+  it("accepts mp4 and webm", () => {
+    expect(isVideoMimeType("video/mp4")).toBe(true);
+    expect(isVideoMimeType("video/webm")).toBe(true);
+  });
+  it("rejects images and other video types", () => {
+    expect(isVideoMimeType("image/png")).toBe(false);
+    expect(isVideoMimeType("video/quicktime")).toBe(false);
+  });
+});
+
+describe("MAX_VIDEO_FILE_SIZE", () => {
+  it("is 25 MB", () => {
+    expect(MAX_VIDEO_FILE_SIZE).toBe(26214400);
   });
 });
 

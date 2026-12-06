@@ -14,6 +14,8 @@ import {
   isUUID,
   ALLOWED_MIME_TYPES,
   MAX_FILE_SIZE,
+  MAX_VIDEO_FILE_SIZE,
+  isVideoMimeType,
   isGroupCategorySlug,
   isGroupScope,
   validateCity,
@@ -377,6 +379,30 @@ export async function declineGroupInvite({
 
 /* ── createPost ── */
 
+/**
+ * Record one view per signed-in viewer for each post that rendered.
+ * Repeat views are ignored by the (post_id, user_id) key. Anonymous viewers
+ * write nothing. Errors are logged and never shown to the viewer.
+ */
+export async function recordPostViews(postIds: string[]): Promise<void> {
+  if (!isSupabaseConfigured()) return;
+
+  const ids = Array.from(new Set(postIds.filter((id) => isUUID(id))));
+  if (ids.length === 0) return;
+
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) return;
+
+  const rows = ids.map((post_id) => ({ post_id, user_id: user.id }));
+  const { error } = await supabase
+    .from("post_views")
+    .upsert(rows, { onConflict: "post_id,user_id", ignoreDuplicates: true });
+  if (error) console.error("[recordPostViews]", error.message);
+}
+
 export async function createPost(
   _prev: ActionResult | null,
   formData: FormData
@@ -411,7 +437,7 @@ export async function createPost(
 
   // At least body or image
   if (!body && !hasImage) {
-    return { ok: false, error: "Add text or an image." };
+    return { ok: false, error: "Add text, an image, or a video." };
   }
 
   // Step 0: Membership check before upload
@@ -430,17 +456,19 @@ export async function createPost(
   if (hasImage) {
     const file = image as File;
     // Server-side MIME/size check
-    if (!ALLOWED_MIME_TYPES.includes(file.type as typeof ALLOWED_MIME_TYPES[number])) {
+    const isVideo = isVideoMimeType(file.type);
+    const isImage = ALLOWED_MIME_TYPES.includes(file.type as typeof ALLOWED_MIME_TYPES[number]);
+    if (!isImage && !isVideo) {
       return {
         ok: false,
-        error: "Images only (JPEG, PNG, WebP, GIF), up to 5 MB.",
+        error: "Images or videos only (JPEG, PNG, WebP, GIF, MP4, WebM). Images up to 5 MB, videos up to 25 MB.",
       };
     }
-    if (file.size > MAX_FILE_SIZE) {
-      return {
-        ok: false,
-        error: "Images only (JPEG, PNG, WebP, GIF), up to 5 MB.",
-      };
+    if (isVideo && file.size > MAX_VIDEO_FILE_SIZE) {
+      return { ok: false, error: "Videos must be 25 MB or smaller." };
+    }
+    if (isImage && file.size > MAX_FILE_SIZE) {
+      return { ok: false, error: "Images must be 5 MB or smaller." };
     }
 
     mimeType = file.type;

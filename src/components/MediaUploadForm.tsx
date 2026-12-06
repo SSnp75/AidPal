@@ -8,8 +8,16 @@ interface Props {
   groupId: string;
 }
 
-const ALLOWED_TYPES = ["image/jpeg", "image/png", "image/webp", "image/gif"];
-const MAX_SIZE = 5 * 1024 * 1024;
+const ALLOWED_TYPES = [
+  "image/jpeg",
+  "image/png",
+  "image/webp",
+  "image/gif",
+  "video/mp4",
+  "video/webm",
+];
+const MAX_IMAGE_SIZE = 5 * 1024 * 1024;
+const MAX_VIDEO_SIZE = 25 * 1024 * 1024;
 
 export default function MediaUploadForm({ groupId }: Props) {
   const formRef = useRef<HTMLFormElement>(null);
@@ -27,10 +35,14 @@ export default function MediaUploadForm({ groupId }: Props) {
   function handleFileChange(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
     if (!file) return;
+    const isVideo = file.type.startsWith("video/");
     if (!ALLOWED_TYPES.includes(file.type)) {
-      alert("Images only (JPEG, PNG, WebP, GIF).");
+      alert("Images or videos only (JPEG, PNG, WebP, GIF, MP4, WebM).");
       e.target.value = "";
-    } else if (file.size > MAX_SIZE) {
+    } else if (isVideo && file.size > MAX_VIDEO_SIZE) {
+      alert("Video must be 25 MB or smaller.");
+      e.target.value = "";
+    } else if (!isVideo && file.size > MAX_IMAGE_SIZE) {
       alert("Image must be 5 MB or smaller.");
       e.target.value = "";
     }
@@ -67,13 +79,13 @@ export default function MediaUploadForm({ groupId }: Props) {
 
       <div>
         <label htmlFor="post-image" className="block text-sm text-text-secondary mb-1">
-          Image (optional)
+          Photo or video (optional)
         </label>
         <input
           id="post-image"
           name="image"
           type="file"
-          accept="image/jpeg,image/png,image/webp,image/gif"
+          accept="image/jpeg,image/png,image/webp,image/gif,video/mp4,video/webm"
           onChange={handleFileChange}
           className="text-sm text-text-secondary file:mr-3 file:rounded-full file:border-0 file:bg-secondary file:px-3 file:py-1.5 file:text-sm file:text-text-primary hover:file:bg-accent-light hover:file:text-white"
         />

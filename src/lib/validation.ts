@@ -237,6 +237,14 @@ export const ALLOWED_MIME_TYPES = [
 
 export const MAX_FILE_SIZE = 5 * 1024 * 1024; // 5 MB
 
+export const ALLOWED_VIDEO_MIME_TYPES = ["video/mp4", "video/webm"] as const;
+
+export const MAX_VIDEO_FILE_SIZE = 25 * 1024 * 1024; // 25 MB
+
+export function isVideoMimeType(mime: string): boolean {
+  return (ALLOWED_VIDEO_MIME_TYPES as readonly string[]).includes(mime);
+}
+
 // ── Group organization ──
 
 import type { GroupScope } from "@/types/db";

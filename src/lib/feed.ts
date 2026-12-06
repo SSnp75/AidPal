@@ -1,6 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Post, Comment, Profile, ReactionType } from "@/types/db";
 import type { SamplePost } from "@/lib/sampleFeed";
+import { isVideoMimeType } from "@/lib/validation";
 
 /**
  * Build real feed posts from the database, shaped like SamplePost so the
@@ -47,7 +48,7 @@ async function enrichPosts(
     new Set(posts.map((p) => p.group_id).filter((g): g is string => !!g))
   );
 
-  const [reactionsRes, commentsRes, authorsRes, bmRes, mediaRes, membershipsRes] =
+  const [reactionsRes, commentsRes, authorsRes, bmRes, mediaRes, viewsRes, membershipsRes] =
     await Promise.all([
       supabase
         .from("reactions")
@@ -74,12 +75,22 @@ async function enrichPosts(
         : Promise.resolve({ data: [] as { post_id: string }[] }),
       supabase
         .from("media")
-        .select("post_id, storage_path, created_at")
+        .select("post_id, storage_path, mime_type, created_at")
         .in("post_id", postIds)
         .order("created_at", { ascending: true })
         .returns<
-          { post_id: string; storage_path: string; created_at: string }[]
+          {
+            post_id: string;
+            storage_path: string;
+            mime_type: string;
+            created_at: string;
+          }[]
         >(),
+      supabase
+        .from("post_views")
+        .select("post_id")
+        .in("post_id", postIds)
+        .returns<{ post_id: string }[]>(),
       user && groupIds.length
         ? supabase
             .from("group_members")
@@ -116,17 +127,25 @@ async function enrichPosts(
     (membershipsRes.data ?? []).map((m) => m.group_id)
   );
 
-  // First (earliest) media path per post — the media select is already
+  // First (earliest) media row per post — the media select is already
   // ordered ascending, so the first row we see for a post_id is the earliest.
-  const firstMediaPath = new Map<string, string>();
+  const firstMedia = new Map<string, { path: string; mime: string }>();
   for (const m of mediaRes.data ?? []) {
-    if (!firstMediaPath.has(m.post_id)) firstMediaPath.set(m.post_id, m.storage_path);
+    if (!firstMedia.has(m.post_id)) {
+      firstMedia.set(m.post_id, { path: m.storage_path, mime: m.mime_type });
+    }
+  }
+
+  // One row per signed-in viewer per post, so the row count is the view count.
+  const viewCount = new Map<string, number>();
+  for (const v of viewsRes.data ?? []) {
+    viewCount.set(v.post_id, (viewCount.get(v.post_id) ?? 0) + 1);
   }
 
   return posts.map((p) => {
     const name = authorName.get(p.author_id) ?? "Someone";
     const reactions = reactionCounts.get(p.id) ?? { like: 0, love: 0, dislike: 0 };
-    const path = firstMediaPath.get(p.id);
+    const media = firstMedia.get(p.id);
     return {
       id: p.id,
       authorName: name,
@@ -143,8 +162,14 @@ async function enrichPosts(
       myReaction: myReaction.get(p.id) ?? null,
       bookmarked: user ? bookmarkedSet.has(p.id) : false,
       joinedGroup: user && p.group_id ? joinedGroupSet.has(p.group_id) : false,
-      imageUrl: path
-        ? supabase.storage.from("media").getPublicUrl(path).data.publicUrl
+      views: viewCount.get(p.id) ?? 0,
+      mediaType: media
+        ? isVideoMimeType(media.mime)
+          ? "video"
+          : "image"
+        : undefined,
+      imageUrl: media
+        ? supabase.storage.from("media").getPublicUrl(media.path).data.publicUrl
         : undefined,
     } satisfies SamplePost;
   });
@@ -203,13 +228,13 @@ export async function fetchPostsByGroups(
 }
 
 /**
- * Rank by positive engagement: like + love + comments.
+ * Rank by positive engagement: like + love + comments + 0.1 per view.
  * Dislikes are ignored (not subtracted) to keep the score monotonic and
  * avoid negative/zeroed trending (per requirements A5).
  */
 export function rankByEngagement(posts: SamplePost[]): SamplePost[] {
   const score = (p: SamplePost) =>
-    p.reactions.like + p.reactions.love + p.comments;
+    p.reactions.like + p.reactions.love + p.comments + 0.1 * (p.views ?? 0);
   return [...posts].sort((a, b) => score(b) - score(a));
 }
 

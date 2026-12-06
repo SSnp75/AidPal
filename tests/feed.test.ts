@@ -45,6 +45,14 @@ describe("rankByEngagement", () => {
     expect(ranked.map((p) => p.id)).toEqual(["a", "b"]);
   });
 
+  it("ranks a post with 10 views above one with 0 views when other signals are equal", () => {
+    const none = { ...makePost("none", { like: 0, love: 0, dislike: 0 }, 0), views: 0 };
+    const viewed = { ...makePost("viewed", { like: 0, love: 0, dislike: 0 }, 0), views: 10 };
+
+    const ranked = rankByEngagement([none, viewed]);
+    expect(ranked.map((p) => p.id)).toEqual(["viewed", "none"]);
+  });
+
   it("does not mutate the input array", () => {
     const posts = [
       makePost("x", { like: 0, love: 0, dislike: 0 }, 0),
