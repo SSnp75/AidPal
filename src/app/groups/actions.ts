@@ -351,6 +351,13 @@ export async function inviteToGroup({
     // Same reply as a new invite. A "already invited" reply would let a contributor
     // (who gets no account check) tell which emails were invited by a moderator.
     if (error.code === "23505") {
+      // Owners and moderators keep the 'Already invited.' reply. Other callers get ok, so a
+      // contributor cannot learn which emails already have an invite.
+      const { data: canModerate, error: modError } = await supabase.rpc("can_moderate_group", {
+        _group: groupId,
+      });
+      if (modError) return { ok: false, error: "Could not send invite. Try again." };
+      if (canModerate === true) return { ok: false, error: "Already invited." };
       return { ok: true };
     }
     if (error.code === "42501") {
