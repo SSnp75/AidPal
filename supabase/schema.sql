@@ -2549,3 +2549,65 @@ drop policy if exists post_views_insert on public.post_views;
 create policy post_views_insert on public.post_views
   for insert to authenticated
   with check (user_id = auth.uid() and public.can_read_post(post_id));
+
+-- ============================================================
+-- FEAT-003: public events for anonymous visitors, event cover, volunteer hours.
+-- ============================================================
+
+-- can_read_event: a public event is readable without sign-in (auth.uid() is
+-- null for anon, so the public branch no longer requires it). The group and
+-- individual branches are unchanged. Same signature; replaces the final
+-- definition in place. FEAT-005 keeps the public branch.
+create or replace function public.can_read_event(eid uuid)
+returns boolean
+language sql
+security definer
+set search_path = public
+stable
+as $$
+  select exists (
+    select 1 from events e
+    where e.id = eid
+      and (
+        e.scope = 'public'
+        or (e.scope = 'group' and public.can_read_group(e.group_id))
+        or (
+          e.scope = 'individual' and (
+            e.creator_id = auth.uid()
+            or exists (
+              select 1 from event_tasks t
+              where t.event_id = e.id and t.assignee_id = auth.uid()
+            )
+            or exists (
+              select 1 from event_volunteers v
+              where v.event_id = e.id and v.user_id = auth.uid()
+            )
+          )
+        )
+      )
+  );
+$$;
+
+-- events_select: anonymous visitors may read public events through the
+-- same can_read_event gate.
+drop policy if exists events_select on public.events;
+create policy events_select on public.events
+  for select to anon, authenticated using (public.can_read_event(id));
+
+-- Make the anon read grant explicit (Supabase usually grants it by default).
+grant select on public.events to anon;
+
+-- One cover image per event, stored as a public media URL. Set at creation.
+alter table public.events add column if not exists cover_url text
+  check (cover_url is null or char_length(cover_url) <= 2048);
+
+-- Volunteer time pledge in whole hours. The app allows 1, 2, 3, 4, 6, 8.
+alter table public.event_volunteers add column if not exists pledged_hours integer not null default 1
+  check (pledged_hours between 1 and 24);
+
+-- Volunteers change their own row (re-submitting updates the hours).
+drop policy if exists event_volunteers_update on public.event_volunteers;
+create policy event_volunteers_update on public.event_volunteers
+  for update to authenticated
+  using (user_id = auth.uid() and public.can_read_event(event_id))
+  with check (user_id = auth.uid() and public.can_read_event(event_id));
