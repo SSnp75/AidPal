@@ -123,6 +123,7 @@ export interface Event {
   starts_at: string | null;
   ends_at: string | null;
   cover_url: string | null;
+  status: ModerationStatus;
   created_at: string;
 }
 
