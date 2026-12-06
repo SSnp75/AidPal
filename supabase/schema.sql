@@ -13,6 +13,7 @@ create table if not exists public.profiles (
   display_name text not null check (char_length(display_name) between 1 and 60),
   avatar_url   text check (avatar_url is null or char_length(avatar_url) <= 2048),
   bio          text check (bio is null or char_length(bio) <= 500),
+  is_admin     boolean not null default false,
   created_at   timestamptz not null default now(),
   updated_at   timestamptz not null default now()
 );
