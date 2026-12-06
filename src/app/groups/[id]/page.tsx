@@ -453,7 +453,7 @@ export default async function GroupDetailPage({
           isMember ? (
             <div className="space-y-3">
               <MediaUploadForm groupId={group.id} />
-              {canModerate && group.is_private && (
+              {group.is_private && (canModerate || viewerIsContributor) && (
                 <InviteMemberForm groupId={group.id} />
               )}
               {canLeaveGroup(viewerRole) && (
