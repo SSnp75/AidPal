@@ -69,6 +69,14 @@ describe("pending-lookup invites block (FEAT-I1)", () => {
   });
 });
 
+describe("group creator record (FEAT-001)", () => {
+  it("adds groups.created_by and a trigger that keeps it on update", () => {
+    expect(sql).toContain("alter table public.groups add column if not exists created_by");
+    const body = lastDefinition("set_group_created_by");
+    expect(body).toContain("new.created_by := old.created_by;");
+    expect(sql).toContain("create trigger groups_set_created_by");
+  });
+});
 describe("invite lookup schedule (pg_cron)", () => {
   it("is guarded by a pg_extension check and schedules the named job", () => {
     const start = sql.indexOf("do $cron$");

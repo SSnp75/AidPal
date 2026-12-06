@@ -3115,19 +3115,29 @@ as $$
     and (select count(*) from groups g where g.owner_id = _user) >= public.contributor_threshold();
 $$;
 
--- can_moderate_content: owners and moderators of any group, and a contributor in a non-private group.
+-- can_moderate_content: owners and moderators of any group, and a contributor in a non-private group
+-- that the contributor did not create. The creator is groups.created_by (added in the creator block at
+-- the end of this file). Legacy groups with no created_by fall back to owner_id.
+-- Plpgsql, not sql: a sql body is checked at create time, and groups.created_by is added later in this file.
 create or replace function public.can_moderate_content(_group uuid)
 returns boolean
-language sql
+language plpgsql
 security definer
 set search_path = public
 stable
 as $$
-  select public.can_moderate_group(_group)
-    or (
-      exists (select 1 from groups g where g.id = _group and g.is_private = false)
-      and public.is_contributor(auth.uid())
-    );
+begin
+  if public.can_moderate_group(_group) then
+    return true;
+  end if;
+  return exists (
+           select 1 from groups g
+           where g.id = _group
+             and g.is_private = false
+             and coalesce(g.created_by, g.owner_id) <> auth.uid()
+         )
+     and public.is_contributor(auth.uid());
+end;
 $$;
 
 -- Visibility of suspended posts and comments follows the same rule, so a contributor who
@@ -3738,3 +3748,32 @@ begin
   end if;
 end
 $cron$;
+-- ============================================================
+-- Group creator record (FEAT-001, post moderation rule). Incremental, idempotent.
+-- groups.created_by is the user who created the group. can_moderate_content (defined above) uses it so a
+-- contributor's post-moderation rule skips groups they created, even after they transfer ownership.
+-- The trigger sets created_by on insert to auth.uid(), falling back to owner_id when there is no session.
+-- On update the stored value is kept, so the owner cannot change it through groups_update.
+-- Groups created before this block keep created_by null. can_moderate_content falls back to owner_id.
+-- ============================================================
+alter table public.groups add column if not exists created_by uuid references public.profiles(id) on delete set null;
+
+create or replace function public.set_group_created_by()
+returns trigger
+language plpgsql
+set search_path = public
+as $$
+begin
+  if tg_op = 'INSERT' then
+    new.created_by := coalesce(auth.uid(), new.owner_id);
+  else
+    new.created_by := old.created_by;
+  end if;
+  return new;
+end;
+$$;
+
+drop trigger if exists groups_set_created_by on public.groups;
+create trigger groups_set_created_by
+  before insert or update on public.groups
+  for each row execute function public.set_group_created_by();

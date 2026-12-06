@@ -20,4 +20,11 @@ describe("contributor threshold", () => {
     const sql = readFileSync(resolve(process.cwd(), "supabase/schema.sql"), "utf8");
     expect(sql.match(/create or replace function public\.can_moderate_content\(/g)).toHaveLength(1);
   });
+  it("excludes groups the contributor created from the post moderation rule", () => {
+    const sql = readFileSync(resolve(process.cwd(), "supabase/schema.sql"), "utf8");
+    const start = sql.indexOf("create or replace function public.can_moderate_content(");
+    const body = sql.slice(start, sql.indexOf("$$;", sql.indexOf("$$", start) + 2));
+    expect(body).toContain("coalesce(g.created_by, g.owner_id) <> auth.uid()");
+    expect(body).toContain("public.is_contributor(auth.uid())");
+  });
 });
