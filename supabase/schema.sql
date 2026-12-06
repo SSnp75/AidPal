@@ -3087,8 +3087,29 @@ end; $$;
 -- In every group that is NOT private, a contributor may suspend and restore posts and
 -- comments, and edit posts. Private groups, group status, and event status are unchanged.
 -- Owners and moderators keep their existing powers (can_moderate_group is not widened).
--- Changing the threshold: edit the literal marked CONTRIBUTOR_THRESHOLD below.
 -- ============================================================
+
+-- contributor_threshold() holds the one literal threshold (CONTRIBUTOR_THRESHOLD).
+create or replace function public.contributor_threshold()
+returns integer
+language sql
+immutable
+set search_path = public
+as $$
+  select 10; -- CONTRIBUTOR_THRESHOLD
+$$;
+
+-- is_contributor(uuid) is true when the user owns at least that many groups.
+create or replace function public.is_contributor(_user uuid)
+returns boolean
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select _user is not null
+    and (select count(*) from groups g where g.owner_id = _user) >= public.contributor_threshold();
+$$;
 
 -- can_moderate_content: content moderation for posts and comments. True for owners and
 -- moderators of any group (can_moderate_group), and for a contributor in a non-private group.
@@ -3102,7 +3123,7 @@ as $$
   select public.can_moderate_group(_group)
     or (
       exists (select 1 from groups g where g.id = _group and g.is_private = false)
-      and (select count(*) from groups o where o.owner_id = auth.uid()) >= 10 -- CONTRIBUTOR_THRESHOLD
+      and public.is_contributor(auth.uid())
     );
 $$;
 
@@ -3239,32 +3260,11 @@ begin
 end; $$;
 
 -- ============================================================
--- Contributor flag and threshold (FEAT-001). Incremental, idempotent. Apply after the sections above.
--- contributor_threshold() holds the one literal threshold (CONTRIBUTOR_THRESHOLD).
--- is_contributor(uuid) is true when the user owns at least that many groups.
+-- Contributor author ids (FEAT-001). Incremental, idempotent. Apply after the sections above.
+-- contributor_threshold() and is_contributor(uuid) are defined in the "Contributor moderation"
+-- block above, where can_moderate_content uses them.
 -- contributor_author_ids(uuid[]) returns only the ids that are contributors.
--- can_moderate_content is redefined (same parameter list) to call is_contributor(auth.uid()).
 -- ============================================================
-
-create or replace function public.contributor_threshold()
-returns integer
-language sql
-immutable
-set search_path = public
-as $$
-  select 10; -- CONTRIBUTOR_THRESHOLD
-$$;
-
-create or replace function public.is_contributor(_user uuid)
-returns boolean
-language sql
-stable
-security definer
-set search_path = public
-as $$
-  select _user is not null
-    and (select count(*) from groups g where g.owner_id = _user) >= public.contributor_threshold();
-$$;
 
 create or replace function public.contributor_author_ids(_user_ids uuid[])
 returns table (user_id uuid)
@@ -3279,20 +3279,6 @@ $$;
 revoke execute on function public.contributor_author_ids(uuid[]) from public;
 grant execute on function public.contributor_author_ids(uuid[]) to anon, authenticated;
 
--- can_moderate_content: same signature. Contributors moderate in non-private groups.
-create or replace function public.can_moderate_content(_group uuid)
-returns boolean
-language sql
-security definer
-set search_path = public
-stable
-as $$
-  select public.can_moderate_group(_group)
-    or (
-      exists (select 1 from groups g where g.id = _group and g.is_private = false)
-      and public.is_contributor(auth.uid())
-    );
-$$;
 -- Contributor invites in private groups (FEAT-003).
 -- Redefines can_invite_account (first defined above). A contributor who is a
 -- member of a private group may invite an existing account by email. Owners
