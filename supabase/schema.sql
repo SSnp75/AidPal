@@ -3404,3 +3404,204 @@ $$;
 
 revoke execute on function public.create_private_subgroup(uuid, text, text) from public, anon;
 grant execute on function public.create_private_subgroup(uuid, text, text) to authenticated;
+
+-- ============================================================
+-- Group member suspension (FEAT-S1). Incremental, idempotent. Apply after the sections above.
+-- An owner, a moderator, or a contributor (in a non-private group) may suspend a group
+-- member for 3 days. The suspension applies to that group only. It blocks posting and
+-- commenting there. It does not block login or reading, does not touch other groups, and
+-- does not hide the member's existing content. Writes go only through the RPCs below.
+-- ============================================================
+
+create table if not exists public.group_member_suspensions (
+  id              uuid primary key default gen_random_uuid(),
+  group_id        uuid not null references public.groups(id) on delete cascade,
+  user_id         uuid not null references public.profiles(id) on delete cascade,
+  suspended_by    uuid references public.profiles(id) on delete set null,
+  suspended_until timestamptz not null,
+  created_at      timestamptz not null default now(),
+  lifted_at       timestamptz
+);
+
+-- At most one active (not lifted) suspension per member and group.
+create unique index if not exists group_member_suspensions_active_uq
+  on public.group_member_suspensions (group_id, user_id) where lifted_at is null;
+
+alter table public.group_member_suspensions enable row level security;
+revoke all on public.group_member_suspensions from anon, authenticated;
+grant select on public.group_member_suspensions to authenticated;
+
+-- Read: the suspended user sees their own row. Group members and anyone who can moderate
+-- the group (owner, moderator, or contributor in a non-private group) see the group's rows.
+drop policy if exists group_member_suspensions_select on public.group_member_suspensions;
+create policy group_member_suspensions_select on public.group_member_suspensions
+  for select to authenticated
+  using (
+    user_id = auth.uid()
+    or public.is_group_member(group_id)
+    or public.can_moderate_content(group_id)
+  );
+
+-- is_group_member_suspended: the caller has an active suspension in this group.
+-- Expired rows (suspended_until in the past) have no effect.
+create or replace function public.is_group_member_suspended(gid uuid)
+returns boolean
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select exists (
+    select 1 from group_member_suspensions s
+    where s.group_id = gid
+      and s.user_id = auth.uid()
+      and s.lifted_at is null
+      and s.suspended_until > now()
+  );
+$$;
+
+revoke execute on function public.is_group_member_suspended(uuid) from public, anon;
+grant execute on function public.is_group_member_suspended(uuid) to authenticated;
+
+-- my_group_suspension_until: the caller's active suspension end in this group, or null.
+-- The app calls it before a post or comment, to show the date in the error message.
+create or replace function public.my_group_suspension_until(_group uuid)
+returns timestamptz
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select s.suspended_until
+  from group_member_suspensions s
+  where s.group_id = _group
+    and s.user_id = auth.uid()
+    and s.lifted_at is null
+    and s.suspended_until > now()
+  limit 1;
+$$;
+
+revoke execute on function public.my_group_suspension_until(uuid) from public, anon;
+grant execute on function public.my_group_suspension_until(uuid) to authenticated;
+
+-- suspend_group_member: suspend _user in _group for 3 days. Returns the end time.
+-- Rules, checked in order:
+--   owner: may suspend any member other than the owner.
+--   moderator: may suspend members (role 'member') only.
+--   contributor (can_moderate_content): may suspend members (role 'member') only.
+-- Nobody suspends themselves. The owner cannot be suspended. A re-suspension resets the
+-- 3-day timer and records the new imposer.
+create or replace function public.suspend_group_member(_group uuid, _user uuid)
+returns timestamptz
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_owner uuid;
+  v_role  text;
+  v_until timestamptz;
+begin
+  if auth.uid() is null then
+    raise exception 'not authenticated' using errcode = '42501';
+  end if;
+  select g.owner_id into v_owner from groups g where g.id = _group;
+  if not found then
+    raise exception 'group not found' using errcode = 'P0002';
+  end if;
+  if _user = auth.uid() then
+    raise exception 'cannot suspend yourself' using errcode = '42501';
+  end if;
+  select gm.role into v_role from group_members gm
+    where gm.group_id = _group and gm.user_id = _user;
+  if v_role is null then
+    raise exception 'not a member' using errcode = 'P0002';
+  end if;
+  if _user = v_owner or v_role = 'owner' then
+    raise exception 'the group owner cannot be suspended' using errcode = '42501';
+  end if;
+  if v_owner = auth.uid() then
+    null;
+  elsif exists (
+    select 1 from group_members gm
+    where gm.group_id = _group and gm.user_id = auth.uid() and gm.role = 'moderator'
+  ) then
+    if v_role <> 'member' then
+      raise exception 'not allowed to suspend' using errcode = '42501';
+    end if;
+  elsif public.can_moderate_content(_group) then
+    if v_role <> 'member' then
+      raise exception 'not allowed to suspend' using errcode = '42501';
+    end if;
+  else
+    raise exception 'not allowed to suspend' using errcode = '42501';
+  end if;
+  insert into group_member_suspensions (group_id, user_id, suspended_by, suspended_until, created_at)
+  values (_group, _user, auth.uid(), now() + interval '3 days', now())
+  on conflict (group_id, user_id) where lifted_at is null
+  do update set suspended_by = excluded.suspended_by,
+                suspended_until = excluded.suspended_until,
+                created_at = excluded.created_at
+  returning suspended_until into v_until;
+  return v_until;
+end;
+$$;
+
+revoke execute on function public.suspend_group_member(uuid, uuid) from public, anon;
+grant execute on function public.suspend_group_member(uuid, uuid) to authenticated;
+
+-- lift_group_member_suspension: end an active suspension early. Allowed for the person who
+-- imposed it, and for anyone who can moderate the group (owner, moderator, or contributor in
+-- a non-private group). Returns true when no active suspension exists (idempotent).
+create or replace function public.lift_group_member_suspension(_group uuid, _user uuid)
+returns boolean
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  if auth.uid() is null then
+    raise exception 'not authenticated' using errcode = '42501';
+  end if;
+  if not (
+    public.can_moderate_content(_group)
+    or exists (
+      select 1 from group_member_suspensions s
+      where s.group_id = _group
+        and s.user_id = _user
+        and s.lifted_at is null
+        and s.suspended_by = auth.uid()
+    )
+  ) then
+    raise exception 'not allowed to lift' using errcode = '42501';
+  end if;
+  update group_member_suspensions set lifted_at = now()
+    where group_id = _group and user_id = _user and lifted_at is null;
+  return true;
+end;
+$$;
+
+revoke execute on function public.lift_group_member_suspension(uuid, uuid) from public, anon;
+grant execute on function public.lift_group_member_suspension(uuid, uuid) to authenticated;
+
+-- Enforcement: a suspended member cannot create posts or comments in the group. The
+-- policies below are the existing definitions with one added condition each.
+drop policy if exists posts_insert on public.posts;
+create policy posts_insert on public.posts
+  for insert to authenticated
+  with check (
+    author_id = auth.uid()
+    and public.is_group_member(group_id)
+    and not public.is_group_member_suspended(group_id)
+  );
+
+drop policy if exists comments_insert on public.comments;
+create policy comments_insert on public.comments
+  for insert to authenticated
+  with check (
+    author_id = auth.uid()
+    and public.can_read_post(post_id)
+    and not public.is_group_member_suspended(
+      (select p.group_id from public.posts p where p.id = post_id)
+    )
+  );
