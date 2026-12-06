@@ -2611,3 +2611,76 @@ create policy event_volunteers_update on public.event_volunteers
   for update to authenticated
   using (user_id = auth.uid() and public.can_read_event(event_id))
   with check (user_id = auth.uid() and public.can_read_event(event_id));
+
+-- FEAT-004: "Friend of" places (countries and cities) and user pledges.
+-- Run supabase/seeds/countries.sql before this section so the country rows fill.
+-- ============================================================
+create table if not exists public.friend_of_places (
+  id uuid primary key default gen_random_uuid(),
+  kind text not null check (kind in ('country', 'city')),
+  name text not null check (char_length(name) between 1 and 100),
+  country_code text not null references public.countries(code),
+  unique (kind, name, country_code)
+);
+
+-- One pledge per user per place. Rows cascade with the user or the place.
+create table if not exists public.friend_of_pledges (
+  user_id uuid not null references public.profiles(id) on delete cascade,
+  place_id uuid not null references public.friend_of_places(id) on delete cascade,
+  created_at timestamptz default now(),
+  primary key (user_id, place_id)
+);
+
+create index if not exists friend_of_pledges_place_id_idx
+  on public.friend_of_pledges (place_id);
+
+alter table public.friend_of_places enable row level security;
+alter table public.friend_of_pledges enable row level security;
+
+-- Places are read-only for everyone. Only the seeds below write them.
+drop policy if exists friend_of_places_select on public.friend_of_places;
+create policy friend_of_places_select on public.friend_of_places
+  for select to anon, authenticated using (true);
+
+-- Pledge counts are shown, so any signed-in user can read pledge rows.
+-- Writes are self only.
+drop policy if exists friend_of_pledges_select on public.friend_of_pledges;
+create policy friend_of_pledges_select on public.friend_of_pledges
+  for select to authenticated using (true);
+
+drop policy if exists friend_of_pledges_insert on public.friend_of_pledges;
+create policy friend_of_pledges_insert on public.friend_of_pledges
+  for insert to authenticated with check (user_id = auth.uid());
+
+drop policy if exists friend_of_pledges_delete on public.friend_of_pledges;
+create policy friend_of_pledges_delete on public.friend_of_pledges
+  for delete to authenticated using (user_id = auth.uid());
+
+-- Country places: one row per country in public.countries (249 after the seed).
+insert into public.friend_of_places (kind, name, country_code)
+select 'country', name, code from public.countries
+on conflict do nothing;
+
+-- City places: 20 seeded cities. Every country code must exist in countries.
+insert into public.friend_of_places (kind, name, country_code) values
+  ('city', 'London', 'GB'),
+  ('city', 'Paris', 'FR'),
+  ('city', 'Berlin', 'DE'),
+  ('city', 'Istanbul', 'TR'),
+  ('city', 'Cairo', 'EG'),
+  ('city', 'Lagos', 'NG'),
+  ('city', 'Nairobi', 'KE'),
+  ('city', 'Johannesburg', 'ZA'),
+  ('city', 'Mumbai', 'IN'),
+  ('city', 'New York', 'US'),
+  ('city', 'Toronto', 'CA'),
+  ('city', 'Mexico City', 'MX'),
+  ('city', 'São Paulo', 'BR'),
+  ('city', 'Buenos Aires', 'AR'),
+  ('city', 'Lima', 'PE'),
+  ('city', 'Tokyo', 'JP'),
+  ('city', 'Seoul', 'KR'),
+  ('city', 'Sydney', 'AU'),
+  ('city', 'Jakarta', 'ID'),
+  ('city', 'Manila', 'PH')
+on conflict do nothing;
