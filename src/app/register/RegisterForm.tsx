@@ -62,6 +62,38 @@ export default function RegisterForm() {
           </div>
 
           <div>
+            <label
+              htmlFor="handle"
+              className="block text-sm text-text-primary mb-1"
+            >
+              Handle
+            </label>
+            <input
+              id="handle"
+              name="handle"
+              type="text"
+              required
+              maxLength={20}
+              autoComplete="username"
+              aria-describedby={
+                fieldErrors.handle
+                  ? "handle-hint handle-error"
+                  : "handle-hint"
+              }
+              className="w-full rounded-xl border border-border bg-secondary px-3 py-2 text-sm text-text-primary placeholder:text-text-secondary/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+            />
+            <p id="handle-hint" className="mt-1 text-sm text-text-secondary">
+              Shown as @handle. 3-20 characters: lowercase letters, numbers, or
+              underscores. Starts with a letter.
+            </p>
+            {fieldErrors.handle && (
+              <p id="handle-error" className="mt-1 text-sm text-red-400">
+                {fieldErrors.handle}
+              </p>
+            )}
+          </div>
+
+          <div>
             <label htmlFor="email" className="block text-sm text-gray-300 mb-1">
               Email
             </label>

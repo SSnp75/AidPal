@@ -4,6 +4,7 @@ import { createClient } from "@/lib/supabase/server";
 import SupabaseNotConfigured from "@/components/SupabaseNotConfigured";
 import type { Profile } from "@/types/db";
 import ProfileEditForm from "./ProfileEditForm";
+import ChooseHandleForm from "../ChooseHandleForm";
 
 export default async function ProfileEditPage() {
   if (!isSupabaseConfigured()) {
@@ -36,6 +37,9 @@ export default async function ProfileEditPage() {
           avatarUrl: profile?.avatar_url ?? "",
         }}
       />
+      <div className="mx-auto mt-10 max-w-md">
+        <ChooseHandleForm initialHandle={profile?.handle ?? null} />
+      </div>
     </div>
   );
 }

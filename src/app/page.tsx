@@ -64,15 +64,13 @@ export default async function HomePage() {
       viewerSignedIn = true;
       const { data: profile } = await supabase
         .from("profiles")
-        .select("display_name")
+        .select("display_name, handle")
         .eq("id", user.id)
-        .single<Pick<Profile, "display_name">>();
+        .single<Pick<Profile, "display_name" | "handle">>();
 
       const name = profile?.display_name || user.email?.split("@")[0] || "Guest";
       displayName = name;
-      handle = (profile?.display_name || user.email?.split("@")[0] || "guest")
-        .toLowerCase()
-        .replace(/[^a-z0-9]+/g, "");
+      handle = profile?.handle ?? displayName;
 
       // Groups this user owns (created).
       const { data: owned } = await supabase

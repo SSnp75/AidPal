@@ -74,6 +74,26 @@ export function validateAvatarUrl(raw: unknown): ValidationResult {
   return { ok: true };
 }
 
+/** Profile @handle: 3-20 chars, lowercase letters, digits, or underscore, starting with a letter. */
+export const HANDLE_PATTERN = /^[a-z][a-z0-9_]{2,19}$/;
+
+const HANDLE_ERROR =
+  "Handle must be 3-20 characters: letters, numbers, or underscores, starting with a letter.";
+
+export function normalizeHandle(raw: string): string {
+  return raw.trim().toLowerCase();
+}
+
+export function validateHandle(raw: unknown): ValidationResult {
+  if (typeof raw !== "string") {
+    return { ok: false, error: HANDLE_ERROR };
+  }
+  if (!HANDLE_PATTERN.test(normalizeHandle(raw))) {
+    return { ok: false, error: HANDLE_ERROR };
+  }
+  return { ok: true };
+}
+
 export function validateGroupName(raw: unknown): ValidationResult {
   if (typeof raw !== "string" || raw.trim().length === 0) {
     return { ok: false, error: "Group name is required (1–100 characters)." };

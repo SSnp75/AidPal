@@ -7,6 +7,8 @@ import {
   validateEmail,
   validatePassword,
   validateDisplayName,
+  validateHandle,
+  normalizeHandle,
   safeNextPath,
 } from "@/lib/validation";
 import { ensureProfile } from "@/app/profile/actions";
@@ -26,6 +28,7 @@ export async function signUp(
   const rawEmail = formData.get("email");
   const rawPassword = formData.get("password");
   const rawName = formData.get("displayName");
+  const rawHandle = formData.get("handle");
 
   const fieldErrors: Record<string, string> = {};
   const emailResult = validateEmail(rawEmail);
@@ -34,6 +37,8 @@ export async function signUp(
   if (!passResult.ok) fieldErrors.password = passResult.error;
   const nameResult = validateDisplayName(rawName);
   if (!nameResult.ok) fieldErrors.displayName = nameResult.error;
+  const handleResult = validateHandle(rawHandle);
+  if (!handleResult.ok) fieldErrors.handle = handleResult.error;
 
   if (Object.keys(fieldErrors).length > 0) {
     return { ok: false, error: "Please fix the errors below.", fieldErrors };
@@ -41,6 +46,7 @@ export async function signUp(
 
   const email = (rawEmail as string).trim().toLowerCase();
   const password = rawPassword as string;
+  const handle = normalizeHandle(rawHandle as string);
 
   const supabase = await createClient();
   const { data, error } = await supabase.auth.signUp({
@@ -48,6 +54,7 @@ export async function signUp(
     password,
     options: {
       emailRedirectTo: `${getOrigin()}/auth/callback`,
+      data: { handle },
     },
   });
 

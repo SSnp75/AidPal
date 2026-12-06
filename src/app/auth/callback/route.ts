@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { createServerClient } from "@supabase/ssr";
 import { getSupabaseConfig } from "@/lib/supabase/config";
+import { claimSignUpHandle } from "@/lib/handle";
 import type { EmailOtpType } from "@supabase/supabase-js";
 
 export async function GET(request: NextRequest) {
@@ -53,6 +54,12 @@ export async function GET(request: NextRequest) {
       },
       { onConflict: "id", ignoreDuplicates: true }
     );
+
+    try {
+      await claimSignUpHandle(supabase, user);
+    } catch (e) {
+      console.error("[auth/callback] handle claim failed", e);
+    }
   }
 
   return response;

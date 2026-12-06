@@ -3,6 +3,7 @@
 export interface Profile {
   id: string;
   display_name: string;
+  handle: string | null;
   avatar_url: string | null;
   bio: string | null;
   created_at: string;

@@ -1,12 +1,16 @@
 "use server";
 
 import { redirect } from "next/navigation";
+import { revalidatePath } from "next/cache";
 import { isSupabaseConfigured } from "@/lib/supabase/config";
 import { createClient } from "@/lib/supabase/server";
+import { claimSignUpHandle } from "@/lib/handle";
 import {
   validateDisplayName,
   validateBio,
   validateAvatarUrl,
+  validateHandle,
+  normalizeHandle,
 } from "@/lib/validation";
 import type { ActionResult } from "@/app/auth/actions";
 
@@ -38,6 +42,60 @@ export async function ensureProfile(): Promise<void> {
     console.error("[ensureProfile]", error.message);
     throw error;
   }
+
+  try {
+    await claimSignUpHandle(supabase, user);
+  } catch (e) {
+    console.error("[ensureProfile] handle claim failed", e);
+  }
+}
+
+function handleSaveError(code: string | undefined): string {
+  switch (code) {
+    case "23505":
+      return "That handle is taken. Choose another.";
+    case "22023":
+      return "Handle must be 3-20 characters: letters, numbers, or underscores, starting with a letter.";
+    case "42501":
+      return "Sign in to choose a handle.";
+    case "P0002":
+      return "Profile not found. Reload and try again.";
+    default:
+      return "Could not save your handle. Try again.";
+  }
+}
+
+export async function setMyHandle(
+  _prev: ActionResult | null,
+  formData: FormData
+): Promise<ActionResult> {
+  if (!isSupabaseConfigured()) {
+    return { ok: false, error: "Supabase is not configured. See README.md." };
+  }
+
+  const rawHandle = formData.get("handle");
+  const handleResult = validateHandle(rawHandle);
+  if (!handleResult.ok) {
+    return {
+      ok: false,
+      error: "Please fix the errors below.",
+      fieldErrors: { handle: handleResult.error },
+    };
+  }
+
+  const supabase = await createClient();
+  const { error } = await supabase.rpc("set_my_handle", {
+    _handle: normalizeHandle(rawHandle as string),
+  });
+
+  if (error) {
+    console.error("[setMyHandle]", error.message);
+    return { ok: false, error: handleSaveError(error.code) };
+  }
+
+  revalidatePath("/profile");
+  revalidatePath("/profile/edit");
+  return { ok: true };
 }
 
 export async function upsertProfile(
