@@ -12,6 +12,7 @@ import {
   MessagesIcon,
   GroupsIcon,
   EventsIcon,
+  FriendOfIcon,
   PhotosIcon,
   BookmarkNavIcon,
   ActivityNavIcon,
@@ -25,7 +26,7 @@ const activeNavClass =
 const linkNavClass =
   "flex items-center gap-3 rounded-xl px-3 py-2.5 text-text-secondary transition-colors hover:bg-secondary hover:text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-card";
 
-// Full primary nav — all 10 destinations, matching the desktop LeftSidebar.
+// Full primary nav — all 11 destinations, matching the desktop LeftSidebar.
 const NAV_ITEMS: { href: string; label: string; icon: ReactNode }[] = [
   { href: "/", label: "Home", icon: <HomeIcon /> },
   { href: "/trending", label: "Trending", icon: <TrendingIcon /> },
@@ -33,6 +34,7 @@ const NAV_ITEMS: { href: string; label: string; icon: ReactNode }[] = [
   { href: "/messages", label: "Messages", icon: <MessagesIcon /> },
   { href: "/groups", label: "Groups", icon: <GroupsIcon /> },
   { href: "/events", label: "Events", icon: <EventsIcon /> },
+  { href: "/friend-of", label: "Friend of", icon: <FriendOfIcon /> },
   { href: "/photos", label: "Photos", icon: <PhotosIcon /> },
   { href: "/saved", label: "Saved", icon: <BookmarkNavIcon /> },
   { href: "/activity", label: "Activity", icon: <ActivityNavIcon /> },
