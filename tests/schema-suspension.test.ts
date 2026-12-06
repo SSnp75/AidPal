@@ -47,3 +47,39 @@ describe("group member suspension block (FEAT-S1)", () => {
     expect(sql).toContain("create table if not exists public.group_member_suspensions");
   });
 });
+
+describe("pending-lookup invites block (FEAT-I1)", () => {
+  it("has the labeled banner", () => {
+    expect(sql).toContain("-- Contributor invites: pending lookup (FEAT-I1). Incremental, idempotent.");
+  });
+
+  it("can_invite_account skips the account lookup for contributors", () => {
+    expect(lastDefinition("can_invite_account")).toContain("not public.can_moderate_group(_group)");
+  });
+
+  it("run_invite_lookup keeps a 14-day clock and is idempotent", () => {
+    const body = lastDefinition("run_invite_lookup");
+    expect(body).toContain("interval '14 days'");
+    expect(body).toContain("is distinct from");
+  });
+
+  it("defines set_group_invite_status once", () => {
+    const count = sql.split("create or replace function public.set_group_invite_status(").length - 1;
+    expect(count).toBe(1);
+  });
+});
+
+describe("invite lookup schedule (pg_cron)", () => {
+  it("is guarded by a pg_extension check and schedules the named job", () => {
+    const start = sql.indexOf("do $cron$");
+    expect(start).toBeGreaterThanOrEqual(0);
+    const block = sql.slice(start);
+    expect(block).toContain("pg_extension");
+    expect(block).toContain("'aidpal-invite-lookup'");
+    expect(block).toContain("'0 3 * * *'");
+  });
+
+  it("does not create the pg_cron extension", () => {
+    expect(sql).not.toMatch(/create extension[^;]*pg_cron/i);
+  });
+});

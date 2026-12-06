@@ -3605,3 +3605,170 @@ create policy comments_insert on public.comments
       (select p.group_id from public.posts p where p.id = post_id)
     )
   );
+
+-- ============================================================
+-- Contributor invites: pending lookup (FEAT-I1). Incremental, idempotent. Apply after the sections above.
+-- Owners and moderators of a group still check the account when they invite. A contributor
+-- who is not an owner or moderator of the group, and who belongs to a private group, invites
+-- without any account check. Such an invite is stored as 'pending_lookup'. The job
+-- run_invite_lookup (scheduled in the pg_cron block at the end of this file) marks it 'ready'
+-- when an account exists, or 'no_account' when none exists. The invitee sees only 'ready'
+-- invites. A 'no_account' invite is deleted after 14 days.
+-- The server sets status in a trigger. Clients cannot choose it.
+-- ============================================================
+
+alter table public.group_invites
+  add column if not exists status text not null default 'ready'
+    check (status in ('pending_lookup', 'ready', 'no_account'));
+
+alter table public.group_invites
+  add column if not exists no_account_since timestamptz;
+
+-- can_invite_account: same parameter list as before.
+-- Owners and moderators: the account must exist now (unchanged behavior).
+-- Contributors who are not owner or moderator: no account lookup, so the answer never
+-- reveals whether an email has an account. They need membership in a private group.
+create or replace function public.can_invite_account(_group uuid, _email text)
+returns boolean
+language sql
+security definer
+set search_path = public
+stable
+as $$
+  select (
+    public.can_moderate_group(_group)
+    and exists (
+      select 1 from auth.users u where lower(u.email) = lower(_email)
+    )
+  )
+  or (
+    public.is_contributor(auth.uid())
+    and not public.can_moderate_group(_group)
+    and public.is_group_member(_group)
+    and exists (
+      select 1 from groups g where g.id = _group and g.is_private = true
+    )
+  );
+$$;
+
+-- The invitee sees an invite only once it is 'ready'. Moderators see every invite.
+drop policy if exists group_invites_select on public.group_invites;
+create policy group_invites_select on public.group_invites
+  for select to authenticated
+  using (
+    public.can_moderate_group(group_id)
+    or (
+      lower(invited_email) = lower(auth.jwt() ->> 'email')
+      and status = 'ready'
+    )
+  );
+
+-- my_group_invites: same columns as before. Lists only 'ready' invites for the caller.
+create or replace function public.my_group_invites()
+returns table (invite_id uuid, group_name text)
+language sql
+security definer
+set search_path = public
+stable
+as $$
+  select i.id, case when g.status = 'active' then g.name end
+  from group_invites i
+  join groups g on g.id = i.group_id
+  where auth.uid() is not null
+    and lower(i.invited_email) = lower(auth.jwt() ->> 'email')
+    and i.status = 'ready';
+$$;
+
+revoke execute on function public.my_group_invites() from public, anon;
+grant execute on function public.my_group_invites() to authenticated;
+
+-- set_group_invite_status: the server decides the status on insert.
+-- Owners and moderators: 'ready' (the account check already passed in can_invite_account).
+-- Everyone else: 'pending_lookup'.
+create or replace function public.set_group_invite_status()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  new.status := case
+    when public.can_moderate_group(new.group_id) then 'ready'
+    else 'pending_lookup'
+  end;
+  new.no_account_since := null;
+  return new;
+end;
+$$;
+
+drop trigger if exists group_invites_set_status on public.group_invites;
+create trigger group_invites_set_status
+  before insert on public.group_invites
+  for each row execute function public.set_group_invite_status();
+
+-- run_invite_lookup: checks invites that are 'pending_lookup' or 'no_account'.
+-- An account now exists: 'ready'. No account: 'no_account' (the 14-day clock starts at
+-- no_account_since). A 'no_account' invite whose clock ran out is deleted.
+-- Rows that already have the right status are not touched, so a second run changes nothing.
+-- Returns the number of rows whose status changed. Called only by pg_cron (role postgres).
+create or replace function public.run_invite_lookup()
+returns integer
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_updated integer;
+begin
+  with checked as (
+    select i.id,
+           exists (
+             select 1 from auth.users u where lower(u.email) = i.invited_email
+           ) as has_account
+    from group_invites i
+    where i.status in ('pending_lookup', 'no_account')
+  )
+  update group_invites i
+     set status = case when c.has_account then 'ready' else 'no_account' end,
+         no_account_since = case
+           when c.has_account then null
+           else coalesce(i.no_account_since, now())
+         end
+    from checked c
+   where c.id = i.id
+     and i.status is distinct from (case when c.has_account then 'ready' else 'no_account' end);
+  get diagnostics v_updated = row_count;
+
+  delete from group_invites
+   where status = 'no_account'
+     and no_account_since < now() - interval '14 days';
+
+  return v_updated;
+end;
+$$;
+
+revoke execute on function public.run_invite_lookup() from public, anon, authenticated;
+
+-- ============================================================
+-- Invite lookup schedule (pg_cron). Apply after the block above.
+-- Before this block: enable pg_cron in the Supabase Dashboard under Database > Extensions.
+-- This block does not create the extension. If pg_cron is not enabled, the block raises a
+-- NOTICE and the rest of the file still applies. After enabling pg_cron, re-run this block.
+-- The job 'aidpal-invite-lookup' runs at 03:00 UTC every day (cron '0 3 * * *').
+-- Unscheduling the old job before scheduling keeps one job per name across re-runs.
+-- ============================================================
+do $cron$
+begin
+  if exists (select 1 from pg_extension where extname = 'pg_cron') then
+    execute $j$select cron.unschedule(jobid) from cron.job where jobname = 'aidpal-invite-lookup'$j$;
+    execute format(
+      'select cron.schedule(%L, %L, %L)',
+      'aidpal-invite-lookup',
+      '0 3 * * *',
+      'select public.run_invite_lookup();'
+    );
+  else
+    raise notice 'pg_cron is not enabled. Enable it in Supabase Database > Extensions, then re-run this block.';
+  end if;
+end
+$cron$;
