@@ -3079,3 +3079,161 @@ begin
 
   return true;
 end; $$;
+
+-- ============================================================
+-- Contributor moderation (incremental, idempotent). Apply after the sections above.
+-- A contributor is a user who owns 10 or more groups (groups.owner_id). The count is
+-- checked live, so existing users qualify as soon as this runs. No backfill.
+-- In every group that is NOT private, a contributor may suspend and restore posts and
+-- comments, and edit posts. Private groups, group status, and event status are unchanged.
+-- Owners and moderators keep their existing powers (can_moderate_group is not widened).
+-- Changing the threshold: edit the literal marked CONTRIBUTOR_THRESHOLD below.
+-- ============================================================
+
+-- can_moderate_content: content moderation for posts and comments. True for owners and
+-- moderators of any group (can_moderate_group), and for a contributor in a non-private group.
+create or replace function public.can_moderate_content(_group uuid)
+returns boolean
+language sql
+security definer
+set search_path = public
+stable
+as $$
+  select public.can_moderate_group(_group)
+    or (
+      exists (select 1 from groups g where g.id = _group and g.is_private = false)
+      and (select count(*) from groups o where o.owner_id = auth.uid()) >= 10 -- CONTRIBUTOR_THRESHOLD
+    );
+$$;
+
+-- Visibility of suspended posts and comments follows the same rule, so a contributor who
+-- suspends content in a non-private group can still see it and restore it.
+create or replace function public.can_read_post(pid uuid)
+returns boolean
+language sql
+security definer
+set search_path = public
+stable
+as $$
+  select exists (
+    select 1 from posts p
+    where p.id = pid
+      and public.can_read_group(p.group_id)
+      and (p.status = 'active' or public.can_moderate_content(p.group_id))
+  );
+$$;
+
+create or replace function public.can_read_comment(cid uuid)
+returns boolean language sql security definer set search_path = public stable as $$
+  select exists (select 1 from comments c
+    join posts p on p.id = c.post_id
+    where c.id = cid
+      and public.can_read_post(c.post_id)
+      and (c.status = 'active' or public.can_moderate_content(p.group_id)));
+$$;
+
+drop policy if exists posts_select on public.posts;
+create policy posts_select on public.posts
+  for select to anon, authenticated
+  using (
+    (public.can_read_group(group_id)
+      and (status = 'active' or public.can_moderate_content(group_id)))
+    or (public.is_platform_admin() and public.has_open_report('post', id))
+  );
+
+-- RPCs: same bodies as above, with the content permission check.
+create or replace function public.set_post_status(_post uuid, _status text)
+returns boolean language plpgsql security definer set search_path = public as $$
+declare v_group uuid;
+begin
+  if _status not in ('active','suspended') then
+    raise exception 'invalid status' using errcode = '22023'; end if;
+  select p.group_id into v_group from posts p where p.id = _post;
+  if v_group is null then raise exception 'post not found' using errcode = 'P0002'; end if;
+  if not public.can_moderate_content(v_group) then
+    raise exception 'not a group moderator' using errcode = '42501'; end if;
+  update posts set status = _status where id = _post;
+  return true;
+end; $$;
+
+create or replace function public.set_comment_status(_comment uuid, _status text)
+returns boolean language plpgsql security definer set search_path = public as $$
+declare v_group uuid;
+begin
+  if _status not in ('active','suspended') then
+    raise exception 'invalid status' using errcode = '22023'; end if;
+  select p.group_id into v_group from comments c join posts p on p.id = c.post_id
+  where c.id = _comment;
+  if v_group is null then raise exception 'comment not found' using errcode = 'P0002'; end if;
+  if not public.can_moderate_content(v_group) then
+    raise exception 'not a group moderator' using errcode = '42501'; end if;
+  update comments set status = _status where id = _comment;
+  return true;
+end; $$;
+
+create or replace function public.edit_post(_post uuid, _body text)
+returns boolean
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_group uuid;
+  v_body  text;
+begin
+  if auth.uid() is null then
+    raise exception 'not authenticated' using errcode = '42501';
+  end if;
+  select p.group_id into v_group from posts p where p.id = _post;
+  if v_group is null then
+    raise exception 'post not found' using errcode = 'P0002';
+  end if;
+  if not public.can_moderate_content(v_group) then
+    raise exception 'not a group moderator' using errcode = '42501';
+  end if;
+  v_body := nullif(btrim(coalesce(_body, '')), '');
+  if v_body is null then
+    raise exception 'empty body' using errcode = '22023';
+  end if;
+  if char_length(v_body) > 2000 then
+    raise exception 'body too long' using errcode = '22023';
+  end if;
+  update posts set body = v_body, edited_at = now() where id = _post;
+  return true;
+end;
+$$;
+
+-- Status guard: posts and comments accept a contributor in a non-private group. Groups
+-- and events keep the owner-or-moderator rule (can_moderate_group).
+create or replace function public.guard_content_status()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_group uuid;
+begin
+  if auth.uid() is null or new.status is not distinct from old.status then
+    return new;
+  end if;
+  if public.is_platform_admin() then
+    return new;
+  end if;
+  if tg_table_name = 'posts' then
+    v_group := new.group_id;
+  elsif tg_table_name = 'comments' then
+    select p.group_id into v_group from posts p where p.id = new.post_id;
+  elsif tg_table_name = 'groups' then
+    v_group := new.id;
+  elsif tg_table_name = 'events' then
+    v_group := new.group_id;
+  end if;
+  if v_group is not null and (
+       (tg_table_name in ('posts','comments') and public.can_moderate_content(v_group))
+       or public.can_moderate_group(v_group)
+     ) then
+    return new;
+  end if;
+  raise exception 'only a group moderator or platform admin can change status' using errcode = '42501';
+end; $$;
