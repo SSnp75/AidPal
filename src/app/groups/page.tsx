@@ -27,17 +27,15 @@ export default async function GroupsPage() {
     .order("created_at", { ascending: false })
     .returns<Group[]>();
 
-  // Pending invitations addressed to the signed-in user's email.
+  // Pending invitations for the signed-in user's email. my_group_invites returns the
+  // group name, which groups RLS hides from non-members of a private group.
   let invites: PendingInvite[] = [];
   if (user?.email) {
-    const { data: inviteRows } = await supabase
-      .from("group_invites")
-      .select("id, groups(name)")
-      .eq("invited_email", user.email.toLowerCase())
-      .returns<{ id: string; groups: { name: string } | null }[]>();
-    invites = (inviteRows ?? []).map((row) => ({
-      id: row.id,
-      groupName: row.groups?.name ?? "a group",
+    const { data: inviteRows } = await supabase.rpc("my_group_invites");
+    const rows = (inviteRows ?? []) as { invite_id: string; group_name: string | null }[];
+    invites = rows.map((row) => ({
+      id: row.invite_id,
+      groupName: row.group_name ?? "a group",
     }));
   }
 
