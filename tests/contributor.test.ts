@@ -15,4 +15,9 @@ describe("contributor threshold", () => {
     expect(sql.match(/>=\s*10\b/g)).toBeNull();
     expect(sql.match(/select 10;/g)).toHaveLength(1);
   });
+
+  it("defines can_moderate_content once", () => {
+    const sql = readFileSync(resolve(process.cwd(), "supabase/schema.sql"), "utf8");
+    expect(sql.match(/create or replace function public\.can_moderate_content\(/g)).toHaveLength(1);
+  });
 });
