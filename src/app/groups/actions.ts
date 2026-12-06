@@ -1592,6 +1592,8 @@ export async function suspendGroupMember({
   });
   if (error) {
     console.error("[suspendGroupMember]", error.message);
+    if (error.message.includes("private groups"))
+      return { ok: false, error: "Member suspension is not available in private groups." };
     // 42501 also covers self-suspension and suspending the owner, so the text stays generic.
     if (error.code === "42501")
       return { ok: false, error: "You can't suspend this member." };
@@ -1629,6 +1631,8 @@ export async function liftGroupMemberSuspension({
   });
   if (error) {
     console.error("[liftGroupMemberSuspension]", error.message);
+    if (error.message.includes("private groups"))
+      return { ok: false, error: "Member suspension is not available in private groups." };
     if (error.code === "42501")
       return {
         ok: false,

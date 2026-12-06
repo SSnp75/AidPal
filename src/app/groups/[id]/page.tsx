@@ -106,17 +106,19 @@ export default async function GroupDetailPage({
 
   // Suspension tier for this viewer in this group. It mirrors the database rules, and the
   // database decides each action.
-  const suspensionActor: SuspensionActor = isOwner
-    ? "owner"
-    : canModerate
-      ? "moderator"
-      : canModerateContent
-        ? "contributor"
-        : null;
+  const suspensionActor: SuspensionActor = group.is_private
+    ? null
+    : isOwner
+      ? "owner"
+      : canModerate
+        ? "moderator"
+        : canModerateContent
+          ? "contributor"
+          : null;
   const canSeeMembers = isOwner || canModerate || canModerateContent;
   // Active suspensions for the members list. Read only when the panel is shown.
   let suspensions: { user_id: string; untilLabel: string; imposedByViewer: boolean }[] = [];
-  if (canSeeMembers) {
+  if (!group.is_private && canSeeMembers) {
     const { data: activeRows } = await supabase
       .from("group_member_suspensions")
       .select("user_id, suspended_by, suspended_until")
@@ -638,13 +640,13 @@ export default async function GroupDetailPage({
                                     Suspended
                                   </span>
                                 )}
-                                {(canDeleteComment || canModerateContent) && (
+                                {(canDeleteComment || canModerate) && (
                                   <CommentModerationControls
                                     commentId={c.id}
                                     groupId={group.id}
                                     status={c.status}
                                     canDelete={canDeleteComment}
-                                    canModerate={canModerateContent}
+                                    canModerate={canModerate}
                                   />
                                 )}
                                 {user && <ReportButton targetType="comment" targetId={c.id} />}
