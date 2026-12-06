@@ -7,6 +7,23 @@ import CreateEventForm from "@/components/CreateEventForm";
 import MyEventsPanel from "@/components/MyEventsPanel";
 import type { Event } from "@/types/db";
 
+// Upcoming-first comparator (design.md §8.1): future starts_at asc →
+// undated created_at desc → past starts_at desc. Deterministic.
+function sortUpcomingFirst(events: Event[], now: number) {
+  function bucket(e: Event): 0 | 1 | 2 {
+    if (e.starts_at == null) return 1; // undated
+    return Date.parse(e.starts_at) >= now ? 0 : 2; // future : past
+  }
+  events.sort((a, b) => {
+    const ba = bucket(a);
+    const bb = bucket(b);
+    if (ba !== bb) return ba - bb; // A → B → C
+    if (ba === 0) return Date.parse(a.starts_at!) - Date.parse(b.starts_at!); // future asc
+    if (ba === 2) return Date.parse(b.starts_at!) - Date.parse(a.starts_at!); // past desc
+    return Date.parse(b.created_at) - Date.parse(a.created_at); // undated: newest first
+  });
+}
+
 export default async function EventsPage() {
   if (!isSupabaseConfigured()) {
     return (
@@ -30,21 +47,9 @@ export default async function EventsPage() {
 
   const events = eventsData ?? [];
 
-  // Upcoming-first comparator (design.md §8.1): future starts_at asc →
-  // undated created_at desc → past starts_at desc. Deterministic.
-  const now = Date.now();
-  function bucket(e: Event): 0 | 1 | 2 {
-    if (e.starts_at == null) return 1; // undated
-    return Date.parse(e.starts_at) >= now ? 0 : 2; // future : past
-  }
-  events.sort((a, b) => {
-    const ba = bucket(a);
-    const bb = bucket(b);
-    if (ba !== bb) return ba - bb; // A → B → C
-    if (ba === 0) return Date.parse(a.starts_at!) - Date.parse(b.starts_at!); // future asc
-    if (ba === 2) return Date.parse(b.starts_at!) - Date.parse(a.starts_at!); // past desc
-    return Date.parse(b.created_at) - Date.parse(a.created_at); // undated: newest first
-  });
+  // Server component: renders once per request, so the sort time is per request by design.
+  // eslint-disable-next-line react-hooks/purity
+  sortUpcomingFirst(events, Date.now());
 
   // Batch-fetch group names for group-scoped rows.
   const groupIds = Array.from(

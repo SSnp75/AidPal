@@ -31,13 +31,13 @@ export default function Thread({
   // No Supabase Realtime / websockets — just router.refresh() on an interval,
   // paused while the tab is hidden, cleared on unmount.
   const refreshRef = useRef(() => router.refresh());
-  refreshRef.current = () => router.refresh();
   useEffect(() => {
+    refreshRef.current = () => router.refresh();
     const id = setInterval(() => {
       if (!document.hidden) refreshRef.current();
     }, 7000);
     return () => clearInterval(id);
-  }, []);
+  }, [router]);
 
   const trimmed = body.trim();
   const canSend = !isPending && trimmed.length > 0;
