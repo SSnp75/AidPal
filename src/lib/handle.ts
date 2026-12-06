@@ -8,16 +8,15 @@ import type { SupabaseClient, User } from "@supabase/supabase-js";
  */
 export async function claimSignUpHandle(supabase: SupabaseClient, user: User): Promise<void> {
   const raw = user.user_metadata?.handle;
-  if (typeof raw === "string" && raw.trim().length > 0) {
-    const { data: profile } = await supabase
-      .from("profiles")
-      .select("handle")
-      .eq("id", user.id)
-      .maybeSingle<{ handle: string | null }>();
-    if (!profile?.handle) {
-      const { error } = await supabase.rpc("set_my_handle", { _handle: raw });
-      if (error) console.error("[claimSignUpHandle]", error.message);
-    }
+  if (typeof raw !== "string" || raw.trim().length === 0) return;
+  const { data: profile } = await supabase
+    .from("profiles")
+    .select("handle")
+    .eq("id", user.id)
+    .maybeSingle<{ handle: string | null }>();
+  if (!profile?.handle) {
+    const { error } = await supabase.rpc("set_my_handle", { _handle: raw });
+    if (error) console.error("[claimSignUpHandle]", error.message);
   }
 
   const { error } = await supabase.auth.updateUser({ data: { handle: null } });
