@@ -2645,6 +2645,47 @@ grant select on public.events to anon;
 alter table public.events add column if not exists cover_url text
   check (cover_url is null or char_length(cover_url) <= 2048);
 
+-- cover_path: the cover of a group or individual event. The image is in the private
+-- event-covers bucket and is shown through short-lived signed URLs. Public events use cover_url.
+alter table public.events add column if not exists cover_path text
+  check (cover_path is null or char_length(cover_path) <= 512);
+
+-- Private cover bucket. Not public, so objects are readable only through signed URLs
+-- that a user who can read the event creates. Covers are JPEG, PNG, WebP, or GIF, max 5 MB.
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values ('event-covers', 'event-covers', false, 5242880,
+        array['image/jpeg','image/png','image/webp','image/gif'])
+on conflict (id) do update
+  set public = false,
+      file_size_limit = excluded.file_size_limit,
+      allowed_mime_types = excluded.allowed_mime_types;
+
+-- Object path is event/{eventId}/{file}; foldername(name)[2] is the event id.
+drop policy if exists event_covers_select on storage.objects;
+drop policy if exists event_covers_insert on storage.objects;
+create policy event_covers_select on storage.objects
+  for select to anon, authenticated
+  using (
+    bucket_id = 'event-covers'
+    and exists (
+      select 1 from public.events e
+      where e.id::text = (storage.foldername(name))[2]
+        and e.scope <> 'public'
+        and public.can_read_event(e.id)
+    )
+  );
+create policy event_covers_insert on storage.objects
+  for insert to authenticated
+  with check (
+    bucket_id = 'event-covers'
+    and exists (
+      select 1 from public.events e
+      where e.id::text = (storage.foldername(name))[2]
+        and e.creator_id = auth.uid()
+        and e.scope <> 'public'
+    )
+  );
+
 -- A cover cannot be replaced once set (D7). The app sets it once, right after create.
 create or replace function public.guard_event_cover_write_once()
 returns trigger
@@ -2652,7 +2693,8 @@ language plpgsql
 set search_path = public
 as $$
 begin
-  if old.cover_url is not null and new.cover_url is distinct from old.cover_url then
+  if (old.cover_url is not null and new.cover_url is distinct from old.cover_url)
+     or (old.cover_path is not null and new.cover_path is distinct from old.cover_path) then
     raise exception 'event cover cannot be replaced' using errcode = '42501';
   end if;
   return new;
@@ -2660,7 +2702,7 @@ end; $$;
 
 drop trigger if exists events_cover_write_once on public.events;
 create trigger events_cover_write_once
-  before update of cover_url on public.events
+  before update of cover_url, cover_path on public.events
   for each row execute function public.guard_event_cover_write_once();
 
 -- Volunteer time pledge in whole hours. The app allows 1, 2, 3, 4, 6, 8.
@@ -2941,6 +2983,52 @@ create policy reports_update on public.reports
   for update to authenticated
   using (public.is_platform_admin())
   with check (public.is_platform_admin());
+
+-- ============================================================
+-- FEAT-005 review: platform admins read the text of reported posts, comments, and
+-- events. Each policy adds an admin branch that applies only to open reports. The
+-- rest of each policy is unchanged. Later definitions override the earlier ones above.
+-- ============================================================
+create or replace function public.has_open_report(_type text, _id uuid)
+returns boolean
+language sql
+security definer
+set search_path = public
+stable
+as $$
+  select exists (
+    select 1 from reports r
+    where r.target_type = _type and r.target_id = _id and r.status = 'open'
+  );
+$$;
+
+revoke execute on function public.has_open_report(text, uuid) from public, anon;
+grant execute on function public.has_open_report(text, uuid) to authenticated;
+
+drop policy if exists posts_select on public.posts;
+create policy posts_select on public.posts
+  for select to anon, authenticated
+  using (
+    (public.can_read_group(group_id)
+      and (status = 'active' or public.can_moderate_group(group_id)))
+    or (public.is_platform_admin() and public.has_open_report('post', id))
+  );
+
+drop policy if exists comments_select on public.comments;
+create policy comments_select on public.comments
+  for select to anon, authenticated
+  using (
+    public.can_read_comment(id)
+    or (public.is_platform_admin() and public.has_open_report('comment', id))
+  );
+
+drop policy if exists events_select on public.events;
+create policy events_select on public.events
+  for select to anon, authenticated
+  using (
+    public.can_read_event(id)
+    or (public.is_platform_admin() and public.has_open_report('event', id))
+  );
 
 -- Admin review of one target. suspend sets status to 'suspended' and resolves open
 -- reports; restore sets 'active' and dismisses open reports; dismiss only dismisses
