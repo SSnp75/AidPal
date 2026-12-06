@@ -3852,3 +3852,56 @@ $$;
 
 revoke execute on function public.set_my_handle(text) from public, anon;
 grant execute on function public.set_my_handle(text) to authenticated;
+-- ============================================================
+-- Recommended invites (FEAT-R1). Incremental, idempotent.
+-- Apply after the sections above. Re-running this block changes nothing.
+-- ============================================================
+alter table public.group_invites add column if not exists invite_recommended boolean not null default false;
+alter table public.group_invites add column if not exists recommended_at timestamptz;
+-- An owner or moderator recommends an existing pending invite. Returns only a boolean and
+-- reads no account data, so the reply never shows whether the email has an account.
+create or replace function public.recommend_group_invite(_group uuid, _email text)
+returns boolean
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  if auth.uid() is null or not public.can_moderate_group(_group) then
+    raise exception 'not allowed' using errcode = '42501';
+  end if;
+  update public.group_invites
+     set invite_recommended = true,
+         recommended_at = now()
+   where group_id = _group
+     and invited_email = lower(btrim(coalesce(_email, '')));
+  return found;
+end;
+$$;
+-- my_group_invite_cards: the caller's own ready invites, with the inviter's handle and display
+-- name. No invitee fields, no auth.users, no email.
+create or replace function public.my_group_invite_cards()
+returns table (invite_id uuid, group_name text, invite_recommended boolean, recommended_at timestamptz, inviter_handle text, inviter_name text)
+language sql
+security definer
+set search_path = public
+stable
+as $$
+  select i.id,
+         case when g.status = 'active' then g.name end,
+         i.invite_recommended,
+         i.recommended_at,
+         p.handle,
+         p.display_name
+  from group_invites i
+  join groups g on g.id = i.group_id
+  join profiles p on p.id = i.invited_by
+  where auth.uid() is not null
+    and lower(i.invited_email) = lower(auth.jwt() ->> 'email')
+    and i.status = 'ready'
+  order by i.invite_recommended desc, i.created_at desc;
+$$;
+revoke execute on function public.recommend_group_invite(uuid, text) from public, anon;
+grant execute on function public.recommend_group_invite(uuid, text) to authenticated;
+revoke execute on function public.my_group_invite_cards() from public, anon;
+grant execute on function public.my_group_invite_cards() to authenticated;
