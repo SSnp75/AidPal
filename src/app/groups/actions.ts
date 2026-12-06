@@ -361,10 +361,19 @@ export async function inviteToGroup({
       return { ok: true };
     }
     if (error.code === "42501") {
-      return {
-        ok: false,
-        error: "Not allowed. The email must belong to an existing account.",
-      };
+      // Only owners and moderators get the account-check reply. A contributor who is not
+      // allowed to invite here gets a reply that states no account check.
+      const { data: canModerate, error: modError } = await supabase.rpc("can_moderate_group", {
+        _group: groupId,
+      });
+      if (modError) return { ok: false, error: "Could not send invite. Try again." };
+      if (canModerate === true) {
+        return {
+          ok: false,
+          error: "Not allowed. The email must belong to an existing account.",
+        };
+      }
+      return { ok: false, error: "You can't invite to this group." };
     }
     return { ok: false, error: "Could not send invite. Try again." };
   }
