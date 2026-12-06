@@ -2,6 +2,7 @@ import Link from "next/link";
 import { isSupabaseConfigured } from "@/lib/supabase/config";
 import { createClient } from "@/lib/supabase/server";
 import SupabaseNotConfigured from "@/components/SupabaseNotConfigured";
+import InvitationList, { type PendingInvite } from "@/app/groups/InvitationList";
 import type { Group } from "@/types/db";
 
 export default async function GroupsPage() {
@@ -26,8 +27,23 @@ export default async function GroupsPage() {
     .order("created_at", { ascending: false })
     .returns<Group[]>();
 
+  // Pending invitations addressed to the signed-in user's email.
+  let invites: PendingInvite[] = [];
+  if (user?.email) {
+    const { data: inviteRows } = await supabase
+      .from("group_invites")
+      .select("id, groups(name)")
+      .eq("invited_email", user.email.toLowerCase())
+      .returns<{ id: string; groups: { name: string } | null }[]>();
+    invites = (inviteRows ?? []).map((row) => ({
+      id: row.id,
+      groupName: row.groups?.name ?? "a group",
+    }));
+  }
+
   return (
     <div className="mx-auto w-full max-w-6xl px-4 py-8">
+      <InvitationList invites={invites} />
       <div className="flex items-center justify-between mb-6">
         <h1 className="text-2xl font-bold text-teal-400">Public Groups</h1>
         <div className="flex items-center gap-3">

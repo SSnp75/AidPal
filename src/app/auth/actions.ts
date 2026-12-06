@@ -53,10 +53,7 @@ export async function signUp(
 
   if (error) {
     console.error("[signUp]", error.message);
-    // Non-enumerating message
-    return {
-      ok: true, // Treated as ok to avoid leaking whether account exists
-    };
+    return { ok: false, error: "Could not create your account. Try again." };
   }
 
   // Branch: does the project require email confirmation?

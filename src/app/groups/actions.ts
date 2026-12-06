@@ -7,6 +7,7 @@ import { createClient } from "@/lib/supabase/server";
 import {
   validateGroupName,
   validateGroupDescription,
+  validateEmail,
   coerceIsPrivate,
   validatePostBody,
   validateCommentBody,
@@ -189,7 +190,7 @@ export async function joinGroup({
   if (error) {
     console.error("[joinGroup]", error.message);
     if (error.code === "42501") {
-      return { ok: false, error: "This group is private." };
+      return { ok: false, error: "You cannot join this group." };
     }
     return { ok: false, error: "Could not join group. Try again." };
   }
@@ -245,6 +246,132 @@ export async function leaveGroup({
   // activity logging here to avoid a CHECK violation.
   revalidatePath(`/groups/${groupId}`);
   revalidatePath("/");
+  return { ok: true };
+}
+
+/* ── Invitations (private groups are invite-only) ── */
+
+/**
+ * Invite an existing account to a group by email. RLS allows this only for an
+ * owner or moderator, and only when the email belongs to an account.
+ */
+export async function inviteToGroup({
+  groupId,
+  email,
+}: {
+  groupId: string;
+  email: string;
+}): Promise<ActionResult> {
+  if (!isSupabaseConfigured()) {
+    return { ok: false, error: "Supabase is not configured. See README.md." };
+  }
+  if (!isUUID(groupId)) {
+    return { ok: false, error: "Not found or not allowed." };
+  }
+  const emailRes = validateEmail(email);
+  if (!emailRes.ok) return { ok: false, error: emailRes.error };
+
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) return { ok: false, error: "Sign in to invite members." };
+
+  const { error } = await supabase.from("group_invites").insert({
+    group_id: groupId,
+    invited_email: email.trim().toLowerCase(),
+    invited_by: user.id,
+  });
+
+  if (error) {
+    console.error("[inviteToGroup]", error.message);
+    if (error.code === "23505") {
+      return { ok: false, error: "Already invited." };
+    }
+    if (error.code === "42501") {
+      return {
+        ok: false,
+        error: "Not allowed. The email must belong to an existing account.",
+      };
+    }
+    return { ok: false, error: "Could not send invite. Try again." };
+  }
+
+  revalidatePath(`/groups/${groupId}`);
+  return { ok: true };
+}
+
+/** Accept a pending invite. The RPC checks that the invite matches the caller's email. */
+export async function acceptGroupInvite({
+  inviteId,
+}: {
+  inviteId: string;
+}): Promise<ActionResult> {
+  if (!isSupabaseConfigured()) {
+    return { ok: false, error: "Supabase is not configured. See README.md." };
+  }
+  if (!isUUID(inviteId)) {
+    return { ok: false, error: "Not found or not allowed." };
+  }
+
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) return { ok: false, error: "Sign in to accept invitations." };
+
+  const { error } = await supabase.rpc("accept_group_invite", {
+    _invite: inviteId,
+  });
+  if (error) {
+    console.error("[acceptGroupInvite]", error.message);
+    if (error.code === "P0002") {
+      return { ok: false, error: "This invitation is no longer available." };
+    }
+    if (error.code === "42501") {
+      return { ok: false, error: "This group is not accepting members." };
+    }
+    return { ok: false, error: "Could not accept invitation. Try again." };
+  }
+
+  revalidatePath("/groups");
+  return { ok: true };
+}
+
+/** Decline a pending invite by deleting it. RLS lets only the invitee or a moderator delete it. */
+export async function declineGroupInvite({
+  inviteId,
+}: {
+  inviteId: string;
+}): Promise<ActionResult> {
+  if (!isSupabaseConfigured()) {
+    return { ok: false, error: "Supabase is not configured. See README.md." };
+  }
+  if (!isUUID(inviteId)) {
+    return { ok: false, error: "Not found or not allowed." };
+  }
+
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) return { ok: false, error: "Sign in to manage invitations." };
+
+  const { data: deleted, error } = await supabase
+    .from("group_invites")
+    .delete()
+    .eq("id", inviteId)
+    .select("id")
+    .returns<{ id: string }[]>();
+  if (error) {
+    console.error("[declineGroupInvite]", error.message);
+    return { ok: false, error: "Could not decline invitation. Try again." };
+  }
+  if (!deleted || deleted.length === 0) {
+    return { ok: false, error: "Not found or not allowed." };
+  }
+
+  revalidatePath("/groups");
   return { ok: true };
 }
 

@@ -4,6 +4,7 @@ import { isSupabaseConfigured } from "@/lib/supabase/config";
 import { createClient } from "@/lib/supabase/server";
 import SupabaseNotConfigured from "@/components/SupabaseNotConfigured";
 import MediaUploadForm from "@/components/MediaUploadForm";
+import InviteMemberForm from "@/app/groups/InviteMemberForm";
 import CommentForm from "@/components/CommentForm";
 import ReactionBar from "@/components/ReactionBar";
 import BookmarkButton from "@/components/BookmarkButton";
@@ -400,6 +401,9 @@ export default async function GroupDetailPage({
           isMember ? (
             <div className="space-y-3">
               <MediaUploadForm groupId={group.id} />
+              {canModerate && group.is_private && (
+                <InviteMemberForm groupId={group.id} />
+              )}
               {canLeaveGroup(viewerRole) && (
                 <LeaveGroupButton groupId={group.id} />
               )}
