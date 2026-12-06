@@ -3089,11 +3089,11 @@ end; $$;
 -- Owners and moderators keep their existing powers (can_moderate_group is not widened).
 -- ============================================================
 
--- can_moderate_content: content moderation for posts and comments. True for owners and
--- moderators of any group (can_moderate_group), and for a contributor in a non-private group.
--- The "Contributor flag and threshold (FEAT-001)" block at the end of this file redefines
--- this function to call is_contributor(auth.uid()). The literal below is superseded on every
--- apply; it is kept so this block stands on its own.
+-- can_moderate_content: superseded copy. It holds no threshold and no contributor branch.
+-- The "Contributor flag and threshold (FEAT-001)" block below redefines this function with the
+-- contributor branch, through is_contributor() and contributor_threshold(). This copy cannot
+-- call is_contributor(): SQL function bodies are checked at create time, and is_contributor()
+-- is defined later in the file. The FEAT-001 definition is the one in effect after a full run.
 create or replace function public.can_moderate_content(_group uuid)
 returns boolean
 language sql
@@ -3101,11 +3101,7 @@ security definer
 set search_path = public
 stable
 as $$
-  select public.can_moderate_group(_group)
-    or (
-      exists (select 1 from groups g where g.id = _group and g.is_private = false)
-      and (select count(*) from groups o where o.owner_id = auth.uid()) >= 10 -- CONTRIBUTOR_THRESHOLD
-    );
+  select public.can_moderate_group(_group);
 $$;
 
 -- Visibility of suspended posts and comments follows the same rule, so a contributor who

@@ -10,4 +10,9 @@ describe("contributor threshold", () => {
     expect(match).not.toBeNull();
     expect(Number(match![1])).toBe(CONTRIBUTOR_THRESHOLD);
   });
+  it("keeps the threshold literal in contributor_threshold() only", () => {
+    const sql = readFileSync(resolve(process.cwd(), "supabase/schema.sql"), "utf8");
+    expect(sql.match(/>=\s*10\b/g)).toBeNull();
+    expect(sql.match(/select 10;/g)).toHaveLength(1);
+  });
 });
