@@ -7,6 +7,7 @@ import ScopeBadge from "@/components/ScopeBadge";
 import VolunteerButton from "@/components/VolunteerButton";
 import InterestButton from "@/components/InterestButton";
 import TaskStatusControl from "@/components/TaskStatusControl";
+import ReportButton from "@/components/ReportButton";
 import { addTask, assignTask, deleteTask } from "@/app/events/actions";
 import type { Event, EventTask, TaskStatus, Profile } from "@/types/db";
 
@@ -239,6 +240,11 @@ export default async function EventDetailPage({
               the group
             </Link>
           </p>
+        )}
+        {viewer && (
+          <div className="mt-3">
+            <ReportButton targetType="event" targetId={event.id} />
+          </div>
         )}
       </header>
 

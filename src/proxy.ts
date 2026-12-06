@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { updateSession } from "@/lib/supabase/middleware";
 
-const PROTECTED_PREFIXES = ["/profile", "/groups/new", "/friend-of"];
+const PROTECTED_PREFIXES = ["/profile", "/groups/new", "/friend-of", "/admin"];
 
 export async function proxy(request: NextRequest) {
   const { supabaseResponse, user } = await updateSession(request);

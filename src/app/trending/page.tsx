@@ -36,7 +36,7 @@ export default async function TrendingPage() {
         <ul className="mt-6 space-y-6">
           {posts.map((p) => (
             <li key={p.id}>
-              <PostCard post={p} />
+              <PostCard post={p} canReport />
             </li>
           ))}
         </ul>

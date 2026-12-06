@@ -47,6 +47,7 @@ export default async function HomePage() {
   // Derive the profile card data from the current user when trivially available.
   let displayName = "Guest";
   let handle = "guest";
+  let viewerSignedIn = false;
   let createdGroups: GroupSummary[] = [];
   let memberGroups: GroupSummary[] = [];
   let interestedGroups: GroupSummary[] = [];
@@ -60,6 +61,7 @@ export default async function HomePage() {
     } = await supabase.auth.getUser();
 
     if (user) {
+      viewerSignedIn = true;
       const { data: profile } = await supabase
         .from("profiles")
         .select("display_name")
@@ -293,6 +295,7 @@ export default async function HomePage() {
             composerName={displayName}
             latestPosts={useRealFeed ? latestPosts : samplePosts}
             trendingPosts={useRealFeed ? trendingPosts : []}
+            canReport={viewerSignedIn}
           />
         </div>
         <div className="hidden flex-col gap-6 min-[992px]:flex">

@@ -5,12 +5,19 @@ import ReactionBar from "@/components/ReactionBar";
 import BookmarkButton from "@/components/BookmarkButton";
 import ShareButton from "@/components/ShareButton";
 import RocketJoinButton from "@/components/RocketJoinButton";
+import ReportButton from "@/components/ReportButton";
 import type { SamplePost } from "@/lib/sampleFeed";
 
 const engagementBtn =
   "flex items-center gap-0.5 rounded px-2 py-1.5 min-h-9 min-w-9 justify-center min-[992px]:px-1 min-[992px]:py-0.5 min-[992px]:min-h-0 min-[992px]:min-w-0 min-[992px]:justify-start text-[10px] leading-none text-text-secondary transition-colors disabled:cursor-default disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent";
 
-export default function PostCard({ post }: { post: SamplePost }) {
+export default function PostCard({
+  post,
+  canReport = false,
+}: {
+  post: SamplePost;
+  canReport?: boolean;
+}) {
   return (
     <article className="overflow-hidden rounded-xl border border-border bg-card px-2 py-1 transition-all duration-200 hover:-translate-y-0.5 hover:shadow-lg">
       {/* Author row */}
@@ -125,6 +132,7 @@ export default function PostCard({ post }: { post: SamplePost }) {
           />
         )}
       </div>
+      {post.isReal && canReport && <ReportButton targetType="post" targetId={post.id} />}
     </article>
   );
 }

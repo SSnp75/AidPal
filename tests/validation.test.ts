@@ -16,6 +16,9 @@ import {
   extractTagsFromBody,
   isVideoMimeType,
   MAX_VIDEO_FILE_SIZE,
+  isReportReason,
+  isReportTargetType,
+  validateReportDetails,
 } from "@/lib/validation";
 import { buildMediaKey } from "@/lib/storage-path";
 
@@ -300,5 +303,49 @@ describe("extractTagsFromBody", () => {
 
   it("preserves hyphens inside a tag word", () => {
     expect(extractTagsFromBody("#flood-relief now")).toEqual(["flood-relief", "now"]);
+  });
+});
+
+/* ── content reports ── */
+describe("isReportReason", () => {
+  it("accepts each allowed reason", () => {
+    for (const r of ["spam", "harassment", "hate", "violence", "unsafe", "other"]) {
+      expect(isReportReason(r)).toBe(true);
+    }
+  });
+  it("rejects an unknown, empty, or differently cased reason", () => {
+    expect(isReportReason("nudity")).toBe(false);
+    expect(isReportReason("")).toBe(false);
+    expect(isReportReason("Spam")).toBe(false);
+    expect(isReportReason(null)).toBe(false);
+  });
+});
+
+describe("isReportTargetType", () => {
+  it("accepts post, comment, and event", () => {
+    expect(isReportTargetType("post")).toBe(true);
+    expect(isReportTargetType("comment")).toBe(true);
+    expect(isReportTargetType("event")).toBe(true);
+  });
+  it("rejects other targets", () => {
+    expect(isReportTargetType("group")).toBe(false);
+    expect(isReportTargetType(undefined)).toBe(false);
+  });
+});
+
+describe("validateReportDetails", () => {
+  it("accepts empty details", () => {
+    expect(validateReportDetails(undefined)).toEqual({ ok: true });
+    expect(validateReportDetails("")).toEqual({ ok: true });
+    expect(validateReportDetails("   ")).toEqual({ ok: true });
+  });
+  it("accepts exactly 500 characters", () => {
+    expect(validateReportDetails("a".repeat(500))).toEqual({ ok: true });
+  });
+  it("rejects 501 characters", () => {
+    expect(validateReportDetails("a".repeat(501))).toHaveProperty("ok", false);
+  });
+  it("rejects a non-string", () => {
+    expect(validateReportDetails(42)).toHaveProperty("ok", false);
   });
 });

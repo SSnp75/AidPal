@@ -7,10 +7,12 @@ export default function CenterFeed({
   composerName,
   latestPosts,
   trendingPosts,
+  canReport = false,
 }: {
   composerName: string;
   latestPosts: SamplePost[];
   trendingPosts: SamplePost[];
+  canReport?: boolean;
 }) {
   const viewedPostIds = [...trendingPosts, ...latestPosts]
     .filter((post) => post.isReal)
@@ -79,7 +81,7 @@ export default function CenterFeed({
           <div className="max-h-[80vh] space-y-3 overflow-y-auto rounded-xl border border-border p-2">
             {trendingPosts.map((post) => (
               <div key={`trending-${post.id}`} className="shrink-0">
-                <PostCard post={post} />
+                <PostCard post={post} canReport={canReport} />
               </div>
             ))}
           </div>
@@ -102,7 +104,7 @@ export default function CenterFeed({
         <div className="max-h-[600px] space-y-3 overflow-y-auto rounded-xl border border-border p-2">
           {latestPosts.map((post) => (
             <div key={`latest-${post.id}`} className="shrink-0">
-              <PostCard post={post} />
+              <PostCard post={post} canReport={canReport} />
             </div>
           ))}
         </div>

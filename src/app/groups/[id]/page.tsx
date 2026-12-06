@@ -13,6 +13,7 @@ import JoinButton from "@/components/JoinButton";
 import RocketJoinButton from "@/components/RocketJoinButton";
 import LeaveGroupButton from "@/components/LeaveGroupButton";
 import PostBody from "@/components/PostBody";
+import ReportButton from "@/components/ReportButton";
 import MyEventsPanel from "@/components/MyEventsPanel";
 import PostCard from "@/components/dashboard/PostCard";
 import { fetchPostsByGroups } from "@/lib/feed";
@@ -534,6 +535,8 @@ export default async function GroupDetailPage({
                       )}
                     </div>
 
+                    {user && <ReportButton targetType="post" targetId={post.id} />}
+
                     {/* Comments */}
                     <div className="mt-1.5 border-t border-border pt-1.5">
                       {comments.length > 0 && (
@@ -570,6 +573,7 @@ export default async function GroupDetailPage({
                                     canModerate={canModerate}
                                   />
                                 )}
+                                {user && <ReportButton targetType="comment" targetId={c.id} />}
                               </li>
                             );
                           })}
@@ -595,7 +599,7 @@ export default async function GroupDetailPage({
             <div className="max-h-[70vh] space-y-3 overflow-y-auto rounded-xl border border-border p-2">
               {relatedPosts.map((post) => (
                 <div key={`related-${post.id}`} className="shrink-0">
-                  <PostCard post={post} />
+                  <PostCard post={post} canReport={Boolean(user)} />
                 </div>
               ))}
             </div>

@@ -411,3 +411,38 @@ export function escapePostgrestLike(raw: string): string {
     .replace(/\s+/g, " ")
     .trim();
 }
+
+/* ── Content reports ── */
+
+export const REPORT_REASONS = [
+  "spam",
+  "harassment",
+  "hate",
+  "violence",
+  "unsafe",
+  "other",
+] as const;
+export type ReportReason = (typeof REPORT_REASONS)[number];
+
+export function isReportReason(raw: unknown): raw is ReportReason {
+  return typeof raw === "string" && (REPORT_REASONS as readonly string[]).includes(raw);
+}
+
+export const REPORT_TARGET_TYPES = ["post", "comment", "event"] as const;
+export type ReportTargetType = (typeof REPORT_TARGET_TYPES)[number];
+
+export function isReportTargetType(raw: unknown): raw is ReportTargetType {
+  return typeof raw === "string" && (REPORT_TARGET_TYPES as readonly string[]).includes(raw);
+}
+
+/** Optional report details. Empty is fine. Counted in code points, like the table CHECK. */
+export function validateReportDetails(raw: unknown): ValidationResult {
+  if (raw == null || raw === "") return { ok: true };
+  if (typeof raw !== "string") {
+    return { ok: false, error: "Details must be 500 characters or fewer." };
+  }
+  if ([...raw.trim()].length > 500) {
+    return { ok: false, error: "Details must be 500 characters or fewer." };
+  }
+  return { ok: true };
+}
