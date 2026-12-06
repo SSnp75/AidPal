@@ -27,6 +27,7 @@ import MembersPanel from "./MembersPanel";
 import GroupModerationCard from "./GroupModerationCard";
 import PostModerationMenu from "./PostModerationMenu";
 import PostEditor from "./PostEditor";
+import CreateSubgroupForm from "./CreateSubgroupForm";
 import CommentModerationControls from "./CommentModerationControls";
 import { canModerate as canModerateRole, canDeleteItem } from "@/lib/moderation";
 import type { GroupRole } from "@/lib/moderation";
@@ -662,6 +663,15 @@ export default async function GroupDetailPage({
               Create Event
             </Link>
           )}
+
+          {/* Contributor-only: create a private subgroup inside this private top-level group. */}
+          {user &&
+            isMember &&
+            group.is_private &&
+            group.parent_group_id === null &&
+            viewerIsContributor && (
+              <CreateSubgroupForm parentGroupId={group.id} />
+            )}
 
           {/* Owner-only: manage member roles (promote/demote moderators). */}
           {isOwner && members.length > 0 && (

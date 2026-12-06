@@ -28,6 +28,7 @@ export interface Group {
   relations_open: boolean;
   status: ModerationStatus;
   location_query: string | null;
+  parent_group_id: string | null;
 }
 
 export interface Country {

@@ -162,6 +162,66 @@ export async function createGroup(
   redirect(`/groups/${data}`);
 }
 
+/* ── createPrivateSubgroup ── */
+
+/**
+ * Create a private child group inside a private top-level group the caller
+ * belongs to. The create_private_subgroup RPC and the groups_guard_parent
+ * trigger both enforce the rules (member, contributor, depth one).
+ */
+export async function createPrivateSubgroup({
+  parentGroupId,
+  name,
+  description,
+}: {
+  parentGroupId: string;
+  name: string;
+  description: string;
+}): Promise<ActionResult> {
+  if (!isSupabaseConfigured()) {
+    return { ok: false, error: "Supabase is not configured. See README.md." };
+  }
+  if (!isUUID(parentGroupId)) {
+    return { ok: false, error: "Not found or not allowed." };
+  }
+
+  const fieldErrors: Record<string, string> = {};
+  const nameRes = validateGroupName(name);
+  if (!nameRes.ok) fieldErrors.name = nameRes.error;
+  const descRes = validateGroupDescription(description);
+  if (!descRes.ok) fieldErrors.description = descRes.error;
+  if (Object.keys(fieldErrors).length > 0) {
+    return { ok: false, error: "Please fix the errors below.", fieldErrors };
+  }
+
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) return { ok: false, error: "Sign in to create a subgroup." };
+
+  const { data, error } = await supabase.rpc("create_private_subgroup", {
+    _parent: parentGroupId,
+    _name: name.trim(),
+    _description: description.trim() || null,
+  });
+
+  if (error) {
+    console.error("[createPrivateSubgroup]", error.message);
+    if (error.code === "42501") {
+      return {
+        ok: false,
+        error:
+          "Only a contributor who belongs to this private group can create a subgroup.",
+      };
+    }
+    return { ok: false, error: "Could not create subgroup. Try again." };
+  }
+
+  revalidatePath(`/groups/${parentGroupId}`);
+  redirect(`/groups/${data}`);
+}
+
 /* ── joinGroup ── */
 
 export async function joinGroup({
