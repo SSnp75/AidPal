@@ -93,6 +93,14 @@ export default async function GroupDetailPage({
   }
   const canModerate = canModerateRole(viewerRole);
 
+  // Post/comment moderation buttons follow the database rule (contributors in
+  // non-private groups included), so the RPC decides instead of a TS copy.
+  let canModerateContent = false;
+  if (user) {
+    const { data } = await supabase.rpc("can_moderate_content", { _group: id });
+    canModerateContent = data === true;
+  }
+
   // Members list (for the owner's role-management panel).
   let members: { user_id: string; role: string; name: string }[] = [];
   if (isOwner) {
@@ -514,7 +522,7 @@ export default async function GroupDetailPage({
                         groupId={group.id}
                         body={post.body}
                         edited={Boolean(post.edited_at)}
-                        canModerate={canModerate}
+                        canModerate={canModerateContent}
                       />
                     )}
 
@@ -557,13 +565,13 @@ export default async function GroupDetailPage({
                         groupId={group.id}
                         initialJoined={isMember}
                       />
-                      {(canDeletePost || canModerate) && (
+                      {(canDeletePost || canModerateContent) && (
                         <PostModerationMenu
                           postId={post.id}
                           groupId={group.id}
                           status={post.status}
                           canDelete={canDeletePost}
-                          canModerate={canModerate}
+                          canModerate={canModerateContent}
                         />
                       )}
                     </div>
@@ -600,13 +608,13 @@ export default async function GroupDetailPage({
                                     Suspended
                                   </span>
                                 )}
-                                {(canDeleteComment || canModerate) && (
+                                {(canDeleteComment || canModerateContent) && (
                                   <CommentModerationControls
                                     commentId={c.id}
                                     groupId={group.id}
                                     status={c.status}
                                     canDelete={canDeleteComment}
-                                    canModerate={canModerate}
+                                    canModerate={canModerateContent}
                                   />
                                 )}
                                 {user && <ReportButton targetType="comment" targetId={c.id} />}
