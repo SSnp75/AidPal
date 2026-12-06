@@ -122,6 +122,7 @@ export interface Event {
   location: string | null;
   starts_at: string | null;
   ends_at: string | null;
+  cover_url: string | null;
   created_at: string;
 }
 
@@ -139,6 +140,7 @@ export interface EventVolunteer {
   event_id: string;
   user_id: string;
   role: string | null;
+  pledged_hours: number;
   created_at: string;
 }
 

@@ -23,6 +23,8 @@ const btnClass =
   "rounded-lg bg-accent px-3 py-2 text-sm font-medium text-white transition-colors hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-card";
 const subtleBtnClass =
   "rounded-lg border border-border bg-side-card px-2 py-1 text-xs text-text-secondary transition-colors hover:text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent";
+const linkClass =
+  "underline underline-offset-2 hover:text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent";
 
 export default async function EventDetailPage({
   params,
@@ -39,8 +41,12 @@ export default async function EventDetailPage({
 
   const { id } = await params;
   const supabase = await createClient();
+  const {
+    data: { user: viewer },
+  } = await supabase.auth.getUser();
 
   // RLS gates the read: an event not readable by the viewer returns null.
+  // Public events are readable without signing in.
   const { data: event } = await supabase
     .from("events")
     .select("*")
@@ -49,27 +55,34 @@ export default async function EventDetailPage({
 
   if (!event) notFound();
 
-  const { data: canManageData } = await supabase.rpc("can_manage_event", {
-    eid: id,
-  });
-  const canManage = Boolean(canManageData);
+  // Tasks, volunteers, and management need a signed-in viewer. Anonymous
+  // visitors see the public event details only.
+  let canManage = false;
+  let tasks: EventTask[] = [];
+  let volunteers: { user_id: string; pledged_hours: number }[] = [];
+  if (viewer) {
+    const { data: canManageData } = await supabase.rpc("can_manage_event", {
+      eid: id,
+    });
+    canManage = Boolean(canManageData);
 
-  const [tasksRes, volunteersRes] = await Promise.all([
-    supabase
-      .from("event_tasks")
-      .select("*")
-      .eq("event_id", id)
-      .order("created_at", { ascending: true })
-      .returns<EventTask[]>(),
-    supabase
-      .from("event_volunteers")
-      .select("user_id")
-      .eq("event_id", id)
-      .returns<{ user_id: string }[]>(),
-  ]);
+    const [tasksRes, volunteersRes] = await Promise.all([
+      supabase
+        .from("event_tasks")
+        .select("*")
+        .eq("event_id", id)
+        .order("created_at", { ascending: true })
+        .returns<EventTask[]>(),
+      supabase
+        .from("event_volunteers")
+        .select("user_id,pledged_hours")
+        .eq("event_id", id)
+        .returns<{ user_id: string; pledged_hours: number }[]>(),
+    ]);
 
-  const tasks = tasksRes.data ?? [];
-  const volunteers = volunteersRes.data ?? [];
+    tasks = tasksRes.data ?? [];
+    volunteers = volunteersRes.data ?? [];
+  }
 
   // Batch display names for creator, assignees, and volunteers.
   const profileIds = Array.from(
@@ -103,13 +116,13 @@ export default async function EventDetailPage({
     new Set([event.creator_id, ...volunteers.map((v) => v.user_id)])
   );
 
-  // Determine if the viewer is a volunteer (for the toggle's initial state).
-  const {
-    data: { user: viewer },
-  } = await supabase.auth.getUser();
-  const initialVolunteering = viewer
-    ? volunteers.some((v) => v.user_id === viewer.id)
-    : false;
+  // The viewer's own pledge seeds the volunteer controls.
+  const ownPledge = viewer
+    ? volunteers.find((v) => v.user_id === viewer.id)
+    : undefined;
+  const initialVolunteering = Boolean(ownPledge);
+  const initialHours = ownPledge?.pledged_hours ?? 1;
+  const totalHours = volunteers.reduce((sum, v) => sum + v.pledged_hours, 0);
 
   // Interest is a separate self-scoped flag — a standalone read after getUser()
   // (viewer is not in scope inside the earlier Promise.all).
@@ -166,6 +179,13 @@ export default async function EventDetailPage({
     <div className="mx-auto w-full max-w-6xl px-4 py-8">
       {/* Header */}
       <header className="rounded-2xl border border-border bg-card p-5">
+        {event.cover_url && (
+          <img
+            src={event.cover_url}
+            alt=""
+            className="mb-4 max-h-80 w-full rounded-xl object-cover"
+          />
+        )}
         <div className="flex items-start justify-between gap-3">
           <h1 className="text-2xl font-semibold text-text-primary">
             {event.title}
@@ -224,169 +244,187 @@ export default async function EventDetailPage({
 
       {/* Volunteer */}
       <section className="mt-6 rounded-2xl border border-border bg-card p-5">
-        <div className="flex items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <h2 className="text-lg font-semibold text-text-primary">
             Volunteers
           </h2>
-          <div className="flex items-center gap-2">
-            <VolunteerButton
-              eventId={event.id}
-              initialVolunteering={initialVolunteering}
-            />
-            <InterestButton
-              eventId={event.id}
-              initialInterested={initialInterested}
-            />
-          </div>
+          {viewer ? (
+            <div className="flex flex-wrap items-center gap-2">
+              <VolunteerButton
+                eventId={event.id}
+                initialVolunteering={initialVolunteering}
+                initialHours={initialHours}
+              />
+              <InterestButton
+                eventId={event.id}
+                initialInterested={initialInterested}
+              />
+            </div>
+          ) : (
+            <p className="text-sm text-text-secondary">
+              <Link href="/login" className={linkClass}>
+                Sign in
+              </Link>{" "}
+              to volunteer or mark interest.
+            </p>
+          )}
         </div>
-        {volunteers.length === 0 ? (
-          <p className="mt-3 text-sm text-text-secondary">No volunteers yet.</p>
-        ) : (
-          <ul className="mt-3 flex flex-wrap gap-2">
-            {volunteers.map((v) => (
-              <li
-                key={v.user_id}
-                className="rounded-full border border-border bg-side-card px-2.5 py-0.5 text-xs text-text-secondary"
-              >
-                {names.get(v.user_id) ?? "Someone"}
-              </li>
-            ))}
-          </ul>
+        {viewer &&
+          (volunteers.length === 0 ? (
+            <p className="mt-3 text-sm text-text-secondary">No volunteers yet.</p>
+          ) : (
+            <ul className="mt-3 flex flex-wrap gap-2">
+              {volunteers.map((v) => (
+                <li
+                  key={v.user_id}
+                  className="rounded-full border border-border bg-side-card px-2.5 py-0.5 text-xs text-text-secondary"
+                >
+                  {names.get(v.user_id) ?? "Someone"}
+                </li>
+              ))}
+            </ul>
+          ))}
+        {canManage && (
+          <p className="mt-3 text-sm text-text-secondary">
+            Total pledged: {totalHours} {totalHours === 1 ? "hour" : "hours"}
+          </p>
         )}
       </section>
 
       {/* Task board */}
-      <section className="mt-6">
-        <h2 className="mb-3 text-lg font-semibold text-text-primary">
-          Task board
-        </h2>
+      {viewer && (
+        <section className="mt-6">
+          <h2 className="mb-3 text-lg font-semibold text-text-primary">
+            Task board
+          </h2>
 
-        {canManage && (
-          <form
-            action={addTaskAction}
-            className="mb-4 flex flex-wrap items-end gap-2 rounded-2xl border border-border bg-card p-4"
-          >
-            <div className="flex-1">
-              <label htmlFor="new-task-title" className="sr-only">
-                Task title
-              </label>
-              <input
-                id="new-task-title"
-                name="title"
-                type="text"
-                required
-                maxLength={200}
-                placeholder="Add a task…"
-                className={`${inputClass} w-full`}
-              />
-            </div>
-            <div>
-              <label htmlFor="new-task-assignee" className="sr-only">
-                Assignee
-              </label>
-              <select
-                id="new-task-assignee"
-                name="assigneeId"
-                defaultValue=""
-                className={inputClass}
-              >
-                <option value="">Unassigned</option>
-                {assigneeCandidates.map((uid) => (
-                  <option key={uid} value={uid}>
-                    {names.get(uid) ?? "Someone"}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <button type="submit" className={btnClass}>
-              Add task
-            </button>
-          </form>
-        )}
-
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-          {STATUS_ORDER.map((status) => {
-            const column = tasksByStatus.get(status) ?? [];
-            return (
-              <div
-                key={status}
-                className="rounded-2xl border border-border bg-card p-4"
-              >
-                <h3 className="mb-3 text-sm font-semibold text-text-primary">
-                  {STATUS_LABELS[status]}
-                </h3>
-                {column.length === 0 ? (
-                  <p className="text-xs text-text-secondary">No tasks.</p>
-                ) : (
-                  <ul className="space-y-3">
-                    {column.map((t) => (
-                      <li
-                        key={t.id}
-                        className="rounded-lg border border-border bg-side-card p-3"
-                      >
-                        <p className="text-sm text-text-primary">{t.title}</p>
-                        <p className="mt-1 text-xs text-text-secondary">
-                          {t.assignee_id
-                            ? names.get(t.assignee_id) ?? "Someone"
-                            : "Unassigned"}
-                        </p>
-
-                        {canManage && (
-                          <div className="mt-2 flex flex-wrap items-center gap-2">
-                            <TaskStatusControl
-                              taskId={t.id}
-                              initialStatus={t.status}
-                            />
-                            <form action={assignTaskAction}>
-                              <input
-                                type="hidden"
-                                name="taskId"
-                                value={t.id}
-                              />
-                              <label className="sr-only" htmlFor={`assign-${t.id}`}>
-                                Assign task
-                              </label>
-                              <select
-                                id={`assign-${t.id}`}
-                                name="assigneeId"
-                                defaultValue={t.assignee_id ?? ""}
-                                className="rounded-lg border border-border bg-card px-2 py-1 text-xs text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
-                              >
-                                <option value="">Unassigned</option>
-                                {assigneeCandidates.map((uid) => (
-                                  <option key={uid} value={uid}>
-                                    {names.get(uid) ?? "Someone"}
-                                  </option>
-                                ))}
-                              </select>
-                              <button
-                                type="submit"
-                                className={`${subtleBtnClass} ml-1`}
-                              >
-                                Assign
-                              </button>
-                            </form>
-                            <form action={deleteTaskAction}>
-                              <input
-                                type="hidden"
-                                name="taskId"
-                                value={t.id}
-                              />
-                              <button type="submit" className={subtleBtnClass}>
-                                Delete
-                              </button>
-                            </form>
-                          </div>
-                        )}
-                      </li>
-                    ))}
-                  </ul>
-                )}
+          {canManage && (
+            <form
+              action={addTaskAction}
+              className="mb-4 flex flex-wrap items-end gap-2 rounded-2xl border border-border bg-card p-4"
+            >
+              <div className="flex-1">
+                <label htmlFor="new-task-title" className="sr-only">
+                  Task title
+                </label>
+                <input
+                  id="new-task-title"
+                  name="title"
+                  type="text"
+                  required
+                  maxLength={200}
+                  placeholder="Add a task…"
+                  className={`${inputClass} w-full`}
+                />
               </div>
-            );
-          })}
-        </div>
-      </section>
+              <div>
+                <label htmlFor="new-task-assignee" className="sr-only">
+                  Assignee
+                </label>
+                <select
+                  id="new-task-assignee"
+                  name="assigneeId"
+                  defaultValue=""
+                  className={inputClass}
+                >
+                  <option value="">Unassigned</option>
+                  {assigneeCandidates.map((uid) => (
+                    <option key={uid} value={uid}>
+                      {names.get(uid) ?? "Someone"}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <button type="submit" className={btnClass}>
+                Add task
+              </button>
+            </form>
+          )}
+
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+            {STATUS_ORDER.map((status) => {
+              const column = tasksByStatus.get(status) ?? [];
+              return (
+                <div
+                  key={status}
+                  className="rounded-2xl border border-border bg-card p-4"
+                >
+                  <h3 className="mb-3 text-sm font-semibold text-text-primary">
+                    {STATUS_LABELS[status]}
+                  </h3>
+                  {column.length === 0 ? (
+                    <p className="text-xs text-text-secondary">No tasks.</p>
+                  ) : (
+                    <ul className="space-y-3">
+                      {column.map((t) => (
+                        <li
+                          key={t.id}
+                          className="rounded-lg border border-border bg-side-card p-3"
+                        >
+                          <p className="text-sm text-text-primary">{t.title}</p>
+                          <p className="mt-1 text-xs text-text-secondary">
+                            {t.assignee_id
+                              ? names.get(t.assignee_id) ?? "Someone"
+                              : "Unassigned"}
+                          </p>
+
+                          {canManage && (
+                            <div className="mt-2 flex flex-wrap items-center gap-2">
+                              <TaskStatusControl
+                                taskId={t.id}
+                                initialStatus={t.status}
+                              />
+                              <form action={assignTaskAction}>
+                                <input
+                                  type="hidden"
+                                  name="taskId"
+                                  value={t.id}
+                                />
+                                <label className="sr-only" htmlFor={`assign-${t.id}`}>
+                                  Assign task
+                                </label>
+                                <select
+                                  id={`assign-${t.id}`}
+                                  name="assigneeId"
+                                  defaultValue={t.assignee_id ?? ""}
+                                  className="rounded-lg border border-border bg-card px-2 py-1 text-xs text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                                >
+                                  <option value="">Unassigned</option>
+                                  {assigneeCandidates.map((uid) => (
+                                    <option key={uid} value={uid}>
+                                      {names.get(uid) ?? "Someone"}
+                                    </option>
+                                  ))}
+                                </select>
+                                <button
+                                  type="submit"
+                                  className={`${subtleBtnClass} ml-1`}
+                                >
+                                  Assign
+                                </button>
+                              </form>
+                              <form action={deleteTaskAction}>
+                                <input
+                                  type="hidden"
+                                  name="taskId"
+                                  value={t.id}
+                                />
+                                <button type="submit" className={subtleBtnClass}>
+                                  Delete
+                                </button>
+                              </form>
+                            </div>
+                          )}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      )}
     </div>
   );
 }

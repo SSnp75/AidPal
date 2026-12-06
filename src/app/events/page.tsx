@@ -1,5 +1,4 @@
 import Link from "next/link";
-import { redirect } from "next/navigation";
 import { isSupabaseConfigured } from "@/lib/supabase/config";
 import { createClient } from "@/lib/supabase/server";
 import SupabaseNotConfigured from "@/components/SupabaseNotConfigured";
@@ -22,9 +21,8 @@ export default async function EventsPage() {
     data: { user },
   } = await supabase.auth.getUser();
 
-  if (!user) redirect("/login");
-
-  // RLS returns exactly the readable set (own individual + readable group + public).
+  // RLS returns the readable set: public events for everyone, plus own
+  // individual and readable group events for a signed-in viewer.
   const { data: eventsData } = await supabase
     .from("events")
     .select("*")
@@ -64,11 +62,14 @@ export default async function EventsPage() {
   for (const g of groups ?? []) groupNames.set(g.id, g.name);
 
   // The viewer's own groups → populate the create form's group picker.
-  const { data: myGroups } = await supabase
-    .from("group_members")
-    .select("groups(id,name)")
-    .eq("user_id", user.id)
-    .returns<{ groups: { id: string; name: string } | null }[]>();
+  // Anonymous visitors have no groups.
+  const { data: myGroups } = user
+    ? await supabase
+        .from("group_members")
+        .select("groups(id,name)")
+        .eq("user_id", user.id)
+        .returns<{ groups: { id: string; name: string } | null }[]>()
+    : { data: null };
 
   const viewerGroups = (myGroups ?? [])
     .map((row) => row.groups)
@@ -83,16 +84,30 @@ export default async function EventsPage() {
     <div className="mx-auto w-full max-w-6xl px-4 py-8">
       <h1 className="mb-6 text-2xl font-semibold text-text-primary">Events</h1>
 
-      <section className="mb-8">
-        <h2 className="mb-3 text-lg font-semibold text-text-primary">
-          Create an event
-        </h2>
-        <CreateEventForm groups={viewerGroups} />
-      </section>
+      {user ? (
+        <>
+          <section className="mb-8">
+            <h2 className="mb-3 text-lg font-semibold text-text-primary">
+              Create an event
+            </h2>
+            <CreateEventForm groups={viewerGroups} />
+          </section>
 
-      <section className="mb-8">
-        <MyEventsPanel />
-      </section>
+          <section className="mb-8">
+            <MyEventsPanel />
+          </section>
+        </>
+      ) : (
+        <p className="mb-8 text-text-secondary">
+          <Link
+            href="/login"
+            className="underline underline-offset-2 hover:text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+          >
+            Sign in
+          </Link>{" "}
+          to create an event or see your own events.
+        </p>
+      )}
 
       <h2 className="mb-3 text-lg font-semibold text-text-primary">
         Available events
@@ -111,6 +126,13 @@ export default async function EventsPage() {
                 key={e.id}
                 className="rounded-2xl border border-border bg-card p-4"
               >
+                {e.cover_url && (
+                  <img
+                    src={e.cover_url}
+                    alt=""
+                    className="mb-3 h-40 w-full rounded-lg object-cover"
+                  />
+                )}
                 <div className="flex items-start justify-between gap-3">
                   <Link
                     href={`/events/${e.id}`}

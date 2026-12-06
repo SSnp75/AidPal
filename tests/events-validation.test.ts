@@ -8,6 +8,7 @@ import {
   isEventScope,
   TASK_STATUSES,
   isTaskStatus,
+  validateVolunteerHours,
 } from "@/lib/validation";
 
 /* ── event title (1–120) ── */
@@ -139,5 +140,38 @@ describe("isTaskStatus", () => {
     expect(isTaskStatus(null)).toBe(false);
     expect(isTaskStatus(1)).toBe(false);
     expect(isTaskStatus({})).toBe(false);
+  });
+});
+
+/* ── validateVolunteerHours (whole hours: 1, 2, 3, 4, 6, 8) ── */
+describe("validateVolunteerHours", () => {
+  it("accepts each allowed choice as a form string", () => {
+    for (const h of ["1", "2", "3", "4", "6", "8"]) {
+      expect(validateVolunteerHours(h)).toEqual({ ok: true, value: Number(h) });
+    }
+  });
+  it("accepts an allowed number", () => {
+    expect(validateVolunteerHours(6)).toEqual({ ok: true, value: 6 });
+  });
+  it("rejects hours outside the choices", () => {
+    expect(validateVolunteerHours("5")).toHaveProperty("ok", false);
+    expect(validateVolunteerHours("7")).toHaveProperty("ok", false);
+    expect(validateVolunteerHours("0")).toHaveProperty("ok", false);
+    expect(validateVolunteerHours("9")).toHaveProperty("ok", false);
+    expect(validateVolunteerHours(5)).toHaveProperty("ok", false);
+  });
+  it("rejects fractions, signs, and non-numeric input", () => {
+    expect(validateVolunteerHours("4.5")).toHaveProperty("ok", false);
+    expect(validateVolunteerHours("-2")).toHaveProperty("ok", false);
+    expect(validateVolunteerHours("4h")).toHaveProperty("ok", false);
+    expect(validateVolunteerHours("")).toHaveProperty("ok", false);
+    expect(validateVolunteerHours(null)).toHaveProperty("ok", false);
+    expect(validateVolunteerHours(undefined)).toHaveProperty("ok", false);
+  });
+  it("returns the choice-list error message", () => {
+    expect(validateVolunteerHours("5")).toEqual({
+      ok: false,
+      error: "Choose 1, 2, 3, 4, 6, or 8 hours.",
+    });
   });
 });

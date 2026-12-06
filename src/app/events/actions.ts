@@ -12,7 +12,11 @@ import {
   isUUID,
   isEventScope,
   isTaskStatus,
+  ALLOWED_MIME_TYPES,
+  MAX_FILE_SIZE,
+  validateVolunteerHours,
 } from "@/lib/validation";
+import { buildEventCoverKey } from "@/lib/storage-path";
 import { logActivity } from "@/app/groups/actions";
 import type { ActionResult } from "@/app/auth/actions";
 import type { TaskStatus } from "@/types/db";
@@ -43,6 +47,7 @@ export async function createEvent(
   const rawStartsAt = formData.get("startsAt");
   const rawEndsAt = formData.get("endsAt");
   const rawGroupId = formData.get("groupId");
+  const rawCover = formData.get("cover");
 
   if (!isEventScope(rawScope)) {
     return { ok: false, error: "Choose a valid scope." };
@@ -80,6 +85,19 @@ export async function createEvent(
   }
   if (startsAt && endsAt && endsAt < startsAt) {
     fieldErrors.endsAt = "End must be after start.";
+  }
+
+  // Optional cover. Checked before the insert so a bad file never leaves an
+  // event behind without its cover.
+  let cover: File | null = null;
+  if (rawCover instanceof File && rawCover.size > 0) {
+    if (!(ALLOWED_MIME_TYPES as readonly string[]).includes(rawCover.type)) {
+      fieldErrors.cover = "Cover must be a JPEG, PNG, WebP, or GIF image.";
+    } else if (rawCover.size > MAX_FILE_SIZE) {
+      fieldErrors.cover = "Cover must be 5 MB or smaller.";
+    } else {
+      cover = rawCover;
+    }
   }
 
   if (Object.keys(fieldErrors).length > 0) {
@@ -135,6 +153,34 @@ export async function createEvent(
   });
 
   revalidatePath("/events");
+
+  // The event row already exists, so a failed cover upload returns an error
+  // instead of redirecting. The message tells the user not to resubmit.
+  if (cover) {
+    const coverFailed =
+      "The event was created, but its cover image could not be uploaded, so it has no cover. Do not submit the form again.";
+    const coverKey = buildEventCoverKey(newId, crypto.randomUUID(), cover.type);
+    const { error: uploadError } = await supabase.storage
+      .from("media")
+      .upload(coverKey, await cover.arrayBuffer(), {
+        contentType: cover.type,
+        upsert: false,
+      });
+    if (uploadError) {
+      console.error("[createEvent] cover upload", uploadError.message);
+      return { ok: false, error: coverFailed };
+    }
+    const { data: urlData } = supabase.storage.from("media").getPublicUrl(coverKey);
+    const { error: coverError } = await supabase
+      .from("events")
+      .update({ cover_url: urlData.publicUrl })
+      .eq("id", newId);
+    if (coverError) {
+      console.error("[createEvent] cover update", coverError.message);
+      return { ok: false, error: coverFailed };
+    }
+  }
+
   redirect("/events/" + newId);
 }
 
@@ -493,8 +539,10 @@ export type VolunteerResult =
 
 export async function volunteerForEvent({
   eventId,
+  hours,
 }: {
   eventId: string;
+  hours: unknown;
 }): Promise<VolunteerResult> {
   if (!isSupabaseConfigured()) {
     return { ok: false, error: "Supabase is not configured. See README.md." };
@@ -502,6 +550,8 @@ export async function volunteerForEvent({
   if (!isUUID(eventId)) {
     return { ok: false, error: "Not found or not allowed." };
   }
+  const hoursRes = validateVolunteerHours(hours);
+  if (!hoursRes.ok) return { ok: false, error: hoursRes.error };
 
   const supabase = await createClient();
   const {
@@ -519,9 +569,10 @@ export async function volunteerForEvent({
     .eq("user_id", user.id)
     .maybeSingle();
 
+  // Re-submitting updates the hours (ignoreDuplicates: false → ON CONFLICT DO UPDATE).
   const { error } = await supabase.from("event_volunteers").upsert(
-    { event_id: eventId, user_id: user.id },
-    { onConflict: "event_id,user_id", ignoreDuplicates: true }
+    { event_id: eventId, user_id: user.id, pledged_hours: hoursRes.value },
+    { onConflict: "event_id,user_id", ignoreDuplicates: false }
   );
 
   if (error) {

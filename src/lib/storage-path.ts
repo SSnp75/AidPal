@@ -12,6 +12,19 @@ export function buildMediaKey(
   return `group/${groupId}/${postId}/${fileId}.${ext}`;
 }
 
+/**
+ * Build the Storage object key for an event cover image.
+ * Convention: event/{eventId}/{uuid}.{ext}
+ */
+export function buildEventCoverKey(
+  eventId: string,
+  fileId: string,
+  mimeType: string
+): string {
+  const ext = mimeToExt(mimeType);
+  return `event/${eventId}/${fileId}.${ext}`;
+}
+
 function mimeToExt(mime: string): string {
   switch (mime) {
     case "image/jpeg":

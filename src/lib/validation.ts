@@ -214,6 +214,23 @@ export function isTaskStatus(raw: unknown): raw is TaskStatus {
   return typeof raw === "string" && (TASK_STATUSES as readonly string[]).includes(raw);
 }
 
+/** Volunteer time pledge choices, in whole hours. The UI offers exactly these. */
+export const VOLUNTEER_HOUR_CHOICES: readonly number[] = [1, 2, 3, 4, 6, 8];
+
+export type VolunteerHoursResult =
+  | { ok: true; value: number }
+  | { ok: false; error: string };
+
+/** Accepts a form string or a number. Only the whole-hour choices pass. */
+export function validateVolunteerHours(raw: unknown): VolunteerHoursResult {
+  const value =
+    typeof raw === "string" && /^[0-9]+$/.test(raw.trim()) ? Number(raw.trim()) : raw;
+  if (typeof value !== "number" || !VOLUNTEER_HOUR_CHOICES.includes(value)) {
+    return { ok: false, error: "Choose 1, 2, 3, 4, 6, or 8 hours." };
+  }
+  return { ok: true, value };
+}
+
 /**
  * Validate a `next` redirect path.
  * Accept only a single-leading-`/` same-origin relative path.

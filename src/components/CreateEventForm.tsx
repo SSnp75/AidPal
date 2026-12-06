@@ -196,6 +196,30 @@ export default function CreateEventForm({
         </div>
       )}
 
+      <div>
+        <label htmlFor="event-cover" className={labelClass}>
+          Cover image (optional)
+        </label>
+        <input
+          id="event-cover"
+          name="cover"
+          type="file"
+          accept="image/jpeg,image/png,image/webp,image/gif"
+          aria-describedby={
+            fieldErrors?.cover ? "event-cover-err" : "event-cover-hint"
+          }
+          className="text-sm text-text-secondary file:mr-3 file:rounded-full file:border-0 file:bg-secondary file:px-3 file:py-2 file:text-sm file:text-text-primary hover:file:bg-accent-light hover:file:text-white"
+        />
+        <p id="event-cover-hint" className={errClass}>
+          JPEG, PNG, WebP, or GIF, up to 5 MB. Set it now; it cannot be changed later.
+        </p>
+        {fieldErrors?.cover && (
+          <p id="event-cover-err" role="alert" className={errClass}>
+            {fieldErrors.cover}
+          </p>
+        )}
+      </div>
+
       {state && !state.ok && (
         <p role="alert" className="text-sm text-text-secondary">
           {state.error}
