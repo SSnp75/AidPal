@@ -3490,8 +3490,9 @@ begin
   end if;
   select gm.role into v_role from group_members gm
     where gm.group_id = _group and gm.user_id = _user;
+  -- A non-member gets the same 42501 as an unauthorized caller, so the reply does not reveal membership.
   if v_role is null then
-    raise exception 'not a member' using errcode = 'P0002';
+    raise exception 'not allowed to suspend' using errcode = '42501';
   end if;
   if _user = v_owner or v_role = 'owner' then
     raise exception 'the group owner cannot be suspended' using errcode = '42501';
@@ -3726,7 +3727,53 @@ $$;
 revoke execute on function public.run_invite_lookup() from public, anon, authenticated;
 
 -- ============================================================
--- Invite lookup schedule (pg_cron). Apply after the block above.
+-- Group creator record (FEAT-001, post moderation rule). Incremental, idempotent.
+-- groups.created_by is the user who created the group. can_moderate_content (defined above) uses it so a
+-- contributor's post-moderation rule skips groups they created, even after they transfer ownership.
+-- The trigger sets created_by on insert to auth.uid(), falling back to owner_id when there is no session.
+-- On update the stored value is kept, so the owner cannot change it through groups_update.
+-- Groups created before this block are backfilled from their 'created_group' activity row (the creator's
+-- user_id, earliest row per group). Groups with no such row keep created_by null, and can_moderate_content
+-- falls back to owner_id for them. The backfill runs while the trigger is dropped, because the update
+-- trigger would otherwise keep the old null value.
+-- ============================================================
+alter table public.groups add column if not exists created_by uuid references public.profiles(id) on delete set null;
+
+create or replace function public.set_group_created_by()
+returns trigger
+language plpgsql
+set search_path = public
+as $$
+begin
+  if tg_op = 'INSERT' then
+    new.created_by := coalesce(auth.uid(), new.owner_id);
+  else
+    new.created_by := old.created_by;
+  end if;
+  return new;
+end;
+$$;
+
+drop trigger if exists groups_set_created_by on public.groups;
+
+-- Backfill legacy rows. Only null values are filled, so a re-run changes nothing.
+update public.groups g
+   set created_by = a.user_id
+  from (
+         select distinct on (target_id) target_id, user_id
+           from public.activities
+          where verb = 'created_group' and target_id is not null
+          order by target_id, created_at
+       ) a
+ where g.id = a.target_id
+   and g.created_by is null;
+
+create trigger groups_set_created_by
+  before insert or update on public.groups
+  for each row execute function public.set_group_created_by();
+
+-- ============================================================
+-- Invite lookup schedule (pg_cron). Apply last, after run_invite_lookup (block C) exists.
 -- Before this block: enable pg_cron in the Supabase Dashboard under Database > Extensions.
 -- This block does not create the extension. If pg_cron is not enabled, the block raises a
 -- NOTICE and the rest of the file still applies. After enabling pg_cron, re-run this block.
@@ -3748,32 +3795,3 @@ begin
   end if;
 end
 $cron$;
--- ============================================================
--- Group creator record (FEAT-001, post moderation rule). Incremental, idempotent.
--- groups.created_by is the user who created the group. can_moderate_content (defined above) uses it so a
--- contributor's post-moderation rule skips groups they created, even after they transfer ownership.
--- The trigger sets created_by on insert to auth.uid(), falling back to owner_id when there is no session.
--- On update the stored value is kept, so the owner cannot change it through groups_update.
--- Groups created before this block keep created_by null. can_moderate_content falls back to owner_id.
--- ============================================================
-alter table public.groups add column if not exists created_by uuid references public.profiles(id) on delete set null;
-
-create or replace function public.set_group_created_by()
-returns trigger
-language plpgsql
-set search_path = public
-as $$
-begin
-  if tg_op = 'INSERT' then
-    new.created_by := coalesce(auth.uid(), new.owner_id);
-  else
-    new.created_by := old.created_by;
-  end if;
-  return new;
-end;
-$$;
-
-drop trigger if exists groups_set_created_by on public.groups;
-create trigger groups_set_created_by
-  before insert or update on public.groups
-  for each row execute function public.set_group_created_by();

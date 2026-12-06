@@ -76,8 +76,32 @@ describe("group creator record (FEAT-001)", () => {
     expect(body).toContain("new.created_by := old.created_by;");
     expect(sql).toContain("create trigger groups_set_created_by");
   });
+
+  it("backfills legacy created_by from the created_group activity, with the trigger dropped", () => {
+    const drop = sql.indexOf("drop trigger if exists groups_set_created_by on public.groups;");
+    const backfill = sql.indexOf("set created_by = a.user_id", drop);
+    const create = sql.indexOf("create trigger groups_set_created_by", drop);
+    expect(drop).toBeGreaterThanOrEqual(0);
+    expect(backfill).toBeGreaterThan(drop);
+    expect(create).toBeGreaterThan(backfill);
+    expect(sql.slice(backfill, create)).toContain("verb = 'created_group'");
+    expect(sql.slice(backfill, create)).toContain("g.created_by is null");
+  });
 });
+
+describe("suspend_group_member error for non-members", () => {
+  it("does not reveal membership with a distinct error", () => {
+    expect(lastDefinition("suspend_group_member")).not.toContain("not a member");
+  });
+});
+
 describe("invite lookup schedule (pg_cron)", () => {
+  it("runs after the group creator block, so it is the last block", () => {
+    const creator = sql.indexOf("-- Group creator record (FEAT-001, post moderation rule).");
+    expect(creator).toBeGreaterThanOrEqual(0);
+    expect(sql.indexOf("do $cron$")).toBeGreaterThan(creator);
+  });
+
   it("is guarded by a pg_extension check and schedules the named job", () => {
     const start = sql.indexOf("do $cron$");
     expect(start).toBeGreaterThanOrEqual(0);
