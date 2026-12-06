@@ -3318,3 +3318,89 @@ as $$
     select 1 from auth.users u where lower(u.email) = lower(_email)
   );
 $$;
+
+-- Nested private groups (FEAT-004).
+-- A contributor who is a member of a private top-level group may create a
+-- private child group inside it. Depth is one level. groups.parent_group_id
+-- uses on delete set null so deleting a parent leaves the child as a standalone
+-- private group with its own members. The guard trigger enforces the create
+-- rule and blocks any other change to parent_group_id, and blocks a child from
+-- becoming public. Membership in a child is separate from membership in its parent.
+alter table public.groups add column if not exists parent_group_id uuid references public.groups(id) on delete set null;
+create index if not exists groups_parent_group_id_idx on public.groups (parent_group_id);
+
+create or replace function public.guard_group_parent()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  parent_row groups%rowtype;
+begin
+  if tg_op = 'INSERT' and new.parent_group_id is not null then
+    select * into parent_row from groups where id = new.parent_group_id;
+    if not found
+       or not parent_row.is_private
+       or parent_row.parent_group_id is not null
+       or not public.is_group_member(parent_row.id)
+       or not public.is_contributor(auth.uid())
+       or not new.is_private then
+      raise exception 'not allowed to create a subgroup here' using errcode = '42501';
+    end if;
+  end if;
+
+  if tg_op = 'UPDATE' and new.parent_group_id is distinct from old.parent_group_id then
+    -- Only the foreign key set-null after the parent row is gone may change it.
+    if not (
+      new.parent_group_id is null
+      and old.parent_group_id is not null
+      and not exists (select 1 from groups g where g.id = old.parent_group_id)
+    ) then
+      raise exception 'subgroup parent cannot change' using errcode = '42501';
+    end if;
+  end if;
+
+  if new.parent_group_id is not null and not new.is_private then
+    raise exception 'a subgroup must stay private' using errcode = '42501';
+  end if;
+
+  return new;
+end;
+$$;
+
+drop trigger if exists groups_guard_parent on public.groups;
+create trigger groups_guard_parent
+  before insert or update on public.groups
+  for each row execute function public.guard_group_parent();
+
+create or replace function public.create_private_subgroup(
+  _parent uuid,
+  _name text,
+  _description text default null
+)
+returns uuid
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  new_id uuid;
+begin
+  if auth.uid() is null then
+    raise exception 'not authenticated' using errcode = '42501';
+  end if;
+
+  insert into groups (name, description, is_private, owner_id, parent_group_id)
+  values (_name, _description, true, auth.uid(), _parent)
+  returning id into new_id;
+
+  insert into group_members (group_id, user_id, role)
+  values (new_id, auth.uid(), 'owner');
+
+  return new_id;
+end;
+$$;
+
+revoke execute on function public.create_private_subgroup(uuid, text, text) from public, anon;
+grant execute on function public.create_private_subgroup(uuid, text, text) to authenticated;
