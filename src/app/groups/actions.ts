@@ -27,6 +27,7 @@ import {
 } from "@/lib/validation";
 import { isReactionType, isModerationStatus } from "@/lib/validation";
 import { buildMediaKey } from "@/lib/storage-path";
+import { formatSuspendedUntil } from "@/lib/suspension";
 import type { ActionResult } from "@/app/auth/actions";
 import type { ReactionType, ActivityVerb, ModerationStatus } from "@/types/db";
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -347,8 +348,10 @@ export async function inviteToGroup({
 
   if (error) {
     console.error("[inviteToGroup]", error.message);
+    // Same reply as a new invite. A "already invited" reply would let a contributor
+    // (who gets no account check) tell which emails were invited by a moderator.
     if (error.code === "23505") {
-      return { ok: false, error: "Already invited." };
+      return { ok: true };
     }
     if (error.code === "42501") {
       return {
@@ -507,6 +510,17 @@ export async function createPost(
 
   if (!membership) {
     return { ok: false, error: "You must join this group to post." };
+  }
+  // A suspended member gets a clear message here. The posts_insert policy still
+  // enforces the block if this check cannot run.
+  const { data: suspendedUntil } = await supabase.rpc("my_group_suspension_until", {
+    _group: groupId,
+  });
+  if (suspendedUntil) {
+    return {
+      ok: false,
+      error: `You are suspended from posting in this group until ${formatSuspendedUntil(suspendedUntil as string)}.`,
+    };
   }
 
   let storagePath: string | null = null;
@@ -694,6 +708,25 @@ export async function addComment(
   const bodyRes = validateCommentBody(rawBody);
   if (!bodyRes.ok) return { ok: false, error: bodyRes.error };
 
+  // Find the group_id via the post. It is needed for the suspension check and the revalidate.
+  const { data: post } = await supabase
+    .from("posts")
+    .select("group_id")
+    .eq("id", postId)
+    .single();
+
+  if (post) {
+    const { data: suspendedUntil } = await supabase.rpc("my_group_suspension_until", {
+      _group: post.group_id,
+    });
+    if (suspendedUntil) {
+      return {
+        ok: false,
+        error: `You are suspended from commenting in this group until ${formatSuspendedUntil(suspendedUntil as string)}.`,
+      };
+    }
+  }
+
   const { error } = await supabase.from("comments").insert({
     post_id: postId,
     author_id: user.id,
@@ -704,13 +737,6 @@ export async function addComment(
     console.error("[addComment]", error.message);
     return { ok: false, error: "You can't comment here." };
   }
-
-  // Find the group_id via the post to revalidate
-  const { data: post } = await supabase
-    .from("posts")
-    .select("group_id")
-    .eq("id", postId)
-    .single();
 
   if (post) {
     revalidatePath(`/groups/${post.group_id}`);
@@ -1516,6 +1542,84 @@ export async function setCommentStatus({
     return { ok: false, error: "Something went wrong. Try again." };
   }
 
+  revalidatePath(`/groups/${groupId}`);
+  return { ok: true };
+}
+
+/* ── Group member suspension (3 days, this group only) ── */
+
+export type SuspendResult =
+  | { ok: true; suspendedUntil: string }
+  | { ok: false; error: string };
+
+export async function suspendGroupMember({
+  groupId,
+  userId,
+}: {
+  groupId: string;
+  userId: string;
+}): Promise<SuspendResult> {
+  if (!isSupabaseConfigured()) {
+    return { ok: false, error: "Supabase is not configured. See README.md." };
+  }
+  if (!isUUID(groupId) || !isUUID(userId)) {
+    return { ok: false, error: "Not found or not allowed." };
+  }
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) return { ok: false, error: "Sign in to manage members." };
+  const { data, error } = await supabase.rpc("suspend_group_member", {
+    _group: groupId,
+    _user: userId,
+  });
+  if (error) {
+    console.error("[suspendGroupMember]", error.message);
+    // 42501 also covers self-suspension and suspending the owner, so the text stays generic.
+    if (error.code === "42501")
+      return { ok: false, error: "You can't suspend this member." };
+    if (error.code === "P0002") return { ok: false, error: "Not found or not allowed." };
+    return { ok: false, error: "Something went wrong. Try again." };
+  }
+  if (typeof data !== "string") {
+    return { ok: false, error: "Something went wrong. Try again." };
+  }
+  revalidatePath(`/groups/${groupId}`);
+  return { ok: true, suspendedUntil: data };
+}
+
+export async function liftGroupMemberSuspension({
+  groupId,
+  userId,
+}: {
+  groupId: string;
+  userId: string;
+}): Promise<ActionResult> {
+  if (!isSupabaseConfigured()) {
+    return { ok: false, error: "Supabase is not configured. See README.md." };
+  }
+  if (!isUUID(groupId) || !isUUID(userId)) {
+    return { ok: false, error: "Not found or not allowed." };
+  }
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) return { ok: false, error: "Sign in to manage members." };
+  const { error } = await supabase.rpc("lift_group_member_suspension", {
+    _group: groupId,
+    _user: userId,
+  });
+  if (error) {
+    console.error("[liftGroupMemberSuspension]", error.message);
+    if (error.code === "42501")
+      return {
+        ok: false,
+        error: "Only the person who suspended or a group moderator can lift this suspension.",
+      };
+    return { ok: false, error: "Something went wrong. Try again." };
+  }
   revalidatePath(`/groups/${groupId}`);
   return { ok: true };
 }
