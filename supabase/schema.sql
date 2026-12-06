@@ -2518,3 +2518,34 @@ create policy gm_insert on public.group_members
     and role = 'member'
     and (select g.is_private = false and g.status = 'active' from groups g where g.id = group_id)
   );
+
+-- ============================================================
+-- FEAT-002: group videos (MP4, WebM), per-viewer post views.
+-- ============================================================
+
+-- media.mime_type: add the two video types next to the four image types.
+alter table public.media drop constraint if exists media_mime_type_check;
+alter table public.media add constraint media_mime_type_check
+  check (mime_type in ('image/jpeg','image/png','image/webp','image/gif','video/mp4','video/webm'));
+
+-- Media bucket: 25 MB per object (26214400 bytes). Confirm the project-wide upload limit allows it.
+update storage.buckets set file_size_limit = 26214400 where id = 'media';
+
+-- post_views: one row per signed-in viewer per post. Counted by query, not stored on posts.
+create table if not exists public.post_views (
+  post_id    uuid not null references public.posts(id) on delete cascade,
+  user_id    uuid not null references public.profiles(id) on delete cascade,
+  created_at timestamptz default now(),
+  primary key (post_id, user_id)
+);
+alter table public.post_views enable row level security;
+
+drop policy if exists post_views_select on public.post_views;
+create policy post_views_select on public.post_views
+  for select to authenticated
+  using (public.can_read_post(post_id));
+
+drop policy if exists post_views_insert on public.post_views;
+create policy post_views_insert on public.post_views
+  for insert to authenticated
+  with check (user_id = auth.uid() and public.can_read_post(post_id));
