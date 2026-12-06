@@ -33,6 +33,8 @@ import { canModerate as canModerateRole, canDeleteItem } from "@/lib/moderation"
 import type { GroupRole } from "@/lib/moderation";
 import { canLeaveGroup } from "@/lib/affinity";
 import type { Group, Post, Media, Comment, Profile, ReactionType, Country, GroupCategory, GroupTag } from "@/types/db";
+import { formatSuspendedUntil } from "@/lib/suspension";
+import type { SuspensionActor } from "@/lib/suspension";
 
 export default async function GroupDetailPage({
   params,
@@ -102,9 +104,36 @@ export default async function GroupDetailPage({
     canModerateContent = data === true;
   }
 
-  // Members list (for the owner's role-management panel).
+  // Suspension tier for this viewer in this group. It mirrors the database rules, and the
+  // database decides each action.
+  const suspensionActor: SuspensionActor = isOwner
+    ? "owner"
+    : canModerate
+      ? "moderator"
+      : canModerateContent
+        ? "contributor"
+        : null;
+  const canSeeMembers = isOwner || canModerate || canModerateContent;
+  // Active suspensions for the members list. Read only when the panel is shown.
+  let suspensions: { user_id: string; untilLabel: string; imposedByViewer: boolean }[] = [];
+  if (canSeeMembers) {
+    const { data: activeRows } = await supabase
+      .from("group_member_suspensions")
+      .select("user_id, suspended_by, suspended_until")
+      .eq("group_id", id)
+      .is("lifted_at", null)
+      .gt("suspended_until", new Date().toISOString())
+      .returns<{ user_id: string; suspended_by: string | null; suspended_until: string }[]>();
+    suspensions = (activeRows ?? []).map((s) => ({
+      user_id: s.user_id,
+      untilLabel: formatSuspendedUntil(s.suspended_until),
+      imposedByViewer: Boolean(user) && s.suspended_by === user!.id,
+    }));
+  }
+  // Members list. Owners manage roles. Owners, moderators, and contributors in non-private
+  // groups also see it, to suspend and lift suspensions.
   let members: { user_id: string; role: string; name: string }[] = [];
-  if (isOwner) {
+  if (canSeeMembers) {
     const { data: mems } = await supabase
       .from("group_members")
       .select("user_id, role")
@@ -673,9 +702,17 @@ export default async function GroupDetailPage({
               <CreateSubgroupForm parentGroupId={group.id} />
             )}
 
-          {/* Owner-only: manage member roles (promote/demote moderators). */}
-          {isOwner && members.length > 0 && (
-            <MembersPanel groupId={group.id} initialMembers={members} />
+          {/* Members list: owners manage roles. Owners, moderators, and contributors in
+              non-private groups suspend and lift member suspensions. */}
+          {canSeeMembers && members.length > 0 && (
+            <MembersPanel
+              groupId={group.id}
+              initialMembers={members}
+              isOwner={isOwner}
+              actor={suspensionActor}
+              viewerId={user?.id ?? null}
+              initialSuspensions={suspensions}
+            />
           )}
 
           {/* Owner/moderator: suspend/unsuspend (and owner-only delete). */}
