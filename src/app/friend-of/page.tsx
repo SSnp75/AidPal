@@ -64,18 +64,15 @@ export default async function FriendOfPage() {
       row.friend_of_places != null
   );
 
-  // Friend count per pledged place. Counts come from RLS-visible rows, and
-  // head: true returns only the count, no pledge rows.
+  // Friend count per pledged place. friend_of_pledges is readable only by its owner,
+  // so friend_of_place_counts returns the counts and no other user IDs.
+  const { data: countRows } = await supabase.rpc("friend_of_place_counts", {
+    _place_ids: pledges.map((p) => p.place_id),
+  });
   const counts = new Map<string, number>();
-  await Promise.all(
-    pledges.map(async ({ place_id }) => {
-      const { count } = await supabase
-        .from("friend_of_pledges")
-        .select("*", { count: "exact", head: true })
-        .eq("place_id", place_id);
-      counts.set(place_id, count ?? 0);
-    })
-  );
+  for (const row of (countRows ?? []) as { place_id: string; friends: number }[]) {
+    counts.set(row.place_id, row.friends);
+  }
 
   // Countries first, then cities, each alphabetical.
   const places = [...(placeData ?? [])].sort((a, b) => {
