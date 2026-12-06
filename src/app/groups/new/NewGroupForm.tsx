@@ -38,10 +38,7 @@ export default function NewGroupForm({
 
   useEffect(() => {
     const term = name.trim();
-    if (term.length < 2) {
-      setMatches([]);
-      return;
-    }
+    if (term.length < 2) return;
     let cancelled = false;
     const timer = setTimeout(async () => {
       try {
@@ -65,11 +62,13 @@ export default function NewGroupForm({
     };
   }, [name]);
 
+  // Hide stale matches while the term is too short to search.
+  const shownMatches = name.trim().length < 2 ? [] : matches;
   const trimmed = name.trim().toLocaleLowerCase("en");
-  const exactMatch = matches.find(
+  const exactMatch = shownMatches.find(
     (m) => m.name.toLocaleLowerCase("en") === trimmed
   );
-  const similar = matches.filter((m) => m !== exactMatch);
+  const similar = shownMatches.filter((m) => m !== exactMatch);
 
   return (
     <div className="mx-auto max-w-md">
