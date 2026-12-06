@@ -3293,3 +3293,28 @@ as $$
       and public.is_contributor(auth.uid())
     );
 $$;
+-- Contributor invites in private groups (FEAT-003).
+-- Redefines can_invite_account (first defined above). A contributor who is a
+-- member of a private group may invite an existing account by email. Owners
+-- and moderators keep their power. Public groups and non-members are excluded.
+create or replace function public.can_invite_account(_group uuid, _email text)
+returns boolean
+language sql
+security definer
+set search_path = public
+stable
+as $$
+  select (
+    public.can_moderate_group(_group)
+    or (
+      public.is_contributor(auth.uid())
+      and public.is_group_member(_group)
+      and exists (
+        select 1 from groups g where g.id = _group and g.is_private = true
+      )
+    )
+  )
+  and exists (
+    select 1 from auth.users u where lower(u.email) = lower(_email)
+  );
+$$;
