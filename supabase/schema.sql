@@ -2411,3 +2411,110 @@ begin
   return true;
 end;
 $$;
+
+-- ═══════════════════════════════════════════════════════════════════════
+-- FEAT-001: invite-only membership for private groups, status-checked joins.
+-- Idempotent: safe to re-run. Apply in the Supabase SQL editor.
+-- ═══════════════════════════════════════════════════════════════════════
+
+-- group_invites: an owner or moderator invites an existing account by email.
+create table if not exists public.group_invites (
+  id            uuid primary key default gen_random_uuid(),
+  group_id      uuid not null references public.groups(id) on delete cascade,
+  invited_email text not null
+    check (char_length(invited_email) between 3 and 320 and invited_email = lower(invited_email)),
+  invited_by    uuid not null references public.profiles(id) on delete cascade,
+  created_at    timestamptz default now(),
+  unique (group_id, invited_email)
+);
+
+alter table public.group_invites enable row level security;
+
+-- can_invite_account: the caller moderates the group AND the email belongs to
+-- an existing account (D3). Gated on can_moderate_group so the account lookup
+-- cannot be used to probe arbitrary emails.
+create or replace function public.can_invite_account(_group uuid, _email text)
+returns boolean
+language sql
+security definer
+set search_path = public
+stable
+as $$
+  select public.can_moderate_group(_group)
+    and exists (
+      select 1 from auth.users u where lower(u.email) = lower(_email)
+    );
+$$;
+
+drop policy if exists group_invites_select on public.group_invites;
+drop policy if exists group_invites_insert on public.group_invites;
+drop policy if exists group_invites_delete on public.group_invites;
+
+create policy group_invites_select on public.group_invites
+  for select to authenticated
+  using (
+    public.can_moderate_group(group_id)
+    or lower(invited_email) = lower(auth.jwt() ->> 'email')
+  );
+
+create policy group_invites_insert on public.group_invites
+  for insert to authenticated
+  with check (
+    invited_by = auth.uid()
+    and public.can_invite_account(group_id, invited_email)
+  );
+
+-- Moderators revoke an invite; the invitee declines by deleting it.
+create policy group_invites_delete on public.group_invites
+  for delete to authenticated
+  using (
+    public.can_moderate_group(group_id)
+    or lower(invited_email) = lower(auth.jwt() ->> 'email')
+  );
+
+-- accept_group_invite: the invitee joins the group. SECURITY DEFINER because a
+-- private group does not allow a direct gm_insert. The invite must match the
+-- caller's JWT email, and the group must be active.
+create or replace function public.accept_group_invite(_invite uuid)
+returns boolean
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_group  uuid;
+  v_status text;
+begin
+  if auth.uid() is null then
+    raise exception 'not authenticated' using errcode = '42501';
+  end if;
+  select i.group_id into v_group
+    from group_invites i
+    where i.id = _invite
+      and lower(i.invited_email) = lower(auth.jwt() ->> 'email');
+  if v_group is null then
+    raise exception 'invite not found' using errcode = 'P0002';
+  end if;
+  select g.status into v_status from groups g where g.id = v_group;
+  if v_status is distinct from 'active' then
+    raise exception 'group not active' using errcode = '42501';
+  end if;
+  insert into group_members (group_id, user_id, role)
+    values (v_group, auth.uid(), 'member')
+    on conflict do nothing;
+  delete from group_invites where id = _invite;
+  return true;
+end;
+$$;
+
+-- gm_insert: joins also require an active group (suspended groups refuse
+-- non-member joins through the API). Private groups stay invite-only.
+drop policy if exists gm_insert on public.group_members;
+
+create policy gm_insert on public.group_members
+  for insert to authenticated
+  with check (
+    user_id = auth.uid()
+    and role = 'member'
+    and (select g.is_private = false and g.status = 'active' from groups g where g.id = group_id)
+  );
