@@ -86,11 +86,7 @@ async function enrichPosts(
             created_at: string;
           }[]
         >(),
-      supabase
-        .from("post_views")
-        .select("post_id")
-        .in("post_id", postIds)
-        .returns<{ post_id: string }[]>(),
+      supabase.rpc("post_view_counts", { _post_ids: postIds }),
       user && groupIds.length
         ? supabase
             .from("group_members")
@@ -136,11 +132,10 @@ async function enrichPosts(
     }
   }
 
-  // One row per signed-in viewer per post, so the row count is the view count.
+  // Counts come from post_view_counts, which sums in SQL and skips the API row cap.
   const viewCount = new Map<string, number>();
-  for (const v of viewsRes.data ?? []) {
-    viewCount.set(v.post_id, (viewCount.get(v.post_id) ?? 0) + 1);
-  }
+  const viewRows = (viewsRes.data ?? []) as { post_id: string; views: number }[];
+  for (const v of viewRows) viewCount.set(v.post_id, v.views);
 
   return posts.map((p) => {
     const name = authorName.get(p.author_id) ?? "Someone";

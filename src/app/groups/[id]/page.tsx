@@ -262,12 +262,8 @@ export default async function GroupDetailPage({
           .returns<{ post_id: string }[]>()
       : Promise.resolve({ data: [] as { post_id: string }[] }),
     postIds.length
-      ? supabase
-          .from("post_views")
-          .select("post_id")
-          .in("post_id", postIds)
-          .returns<{ post_id: string }[]>()
-      : Promise.resolve({ data: [] as { post_id: string }[] }),
+      ? supabase.rpc("post_view_counts", { _post_ids: postIds })
+      : Promise.resolve({ data: [] as { post_id: string; views: number }[] }),
   ]);
 
   const mediaByPost = new Map<string, Media>();
@@ -301,11 +297,10 @@ export default async function GroupDetailPage({
     (bookmarksRes.data ?? []).map((b) => b.post_id)
   );
 
-  // One row per signed-in viewer per post, so the row count is the view count.
+  // Counts come from post_view_counts, which sums in SQL and skips the API row cap.
   const viewCount = new Map<string, number>();
-  for (const v of viewsRes.data ?? []) {
-    viewCount.set(v.post_id, (viewCount.get(v.post_id) ?? 0) + 1);
-  }
+  const viewRows = (viewsRes.data ?? []) as { post_id: string; views: number }[];
+  for (const v of viewRows) viewCount.set(v.post_id, v.views);
 
   function publicUrl(path: string): string {
     return supabase.storage.from("media").getPublicUrl(path).data.publicUrl;
