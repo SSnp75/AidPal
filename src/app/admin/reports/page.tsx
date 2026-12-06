@@ -36,6 +36,33 @@ export default async function AdminReportsPage() {
     .returns<OpenReport[]>();
   const rows = reports ?? [];
 
+  // Reported text. Platform admins can read reported posts, comments, and events
+  // through the open-report policies, so the queue shows what was reported.
+  const postIds = rows.filter((r) => r.target_type === "post").map((r) => r.target_id);
+  const commentIds = rows.filter((r) => r.target_type === "comment").map((r) => r.target_id);
+  const eventIds = rows.filter((r) => r.target_type === "event").map((r) => r.target_id);
+  const [postsRes, commentsRes, eventsRes] = await Promise.all([
+    postIds.length
+      ? supabase.from("posts").select("id,body").in("id", postIds).returns<{ id: string; body: string | null }[]>()
+      : Promise.resolve({ data: [] as { id: string; body: string | null }[] }),
+    commentIds.length
+      ? supabase.from("comments").select("id,body").in("id", commentIds).returns<{ id: string; body: string }[]>()
+      : Promise.resolve({ data: [] as { id: string; body: string }[] }),
+    eventIds.length
+      ? supabase
+          .from("events")
+          .select("id,title,description")
+          .in("id", eventIds)
+          .returns<{ id: string; title: string; description: string | null }[]>()
+      : Promise.resolve({ data: [] as { id: string; title: string; description: string | null }[] }),
+  ]);
+  const reportedText = new Map<string, string>();
+  for (const p of postsRes.data ?? []) reportedText.set(`post:${p.id}`, p.body ?? "");
+  for (const c of commentsRes.data ?? []) reportedText.set(`comment:${c.id}`, c.body);
+  for (const e of eventsRes.data ?? []) {
+    reportedText.set(`event:${e.id}`, [e.title, e.description].filter(Boolean).join("\n\n"));
+  }
+
   return (
     <div className="mx-auto w-full max-w-6xl px-4 py-8">
       <h1 className="text-2xl font-semibold text-text-primary">Reports</h1>
@@ -61,6 +88,14 @@ export default async function AdminReportsPage() {
                 <p className="break-all">
                   <span className="font-medium text-text-primary">Target ID: </span>
                   <span className="text-text-secondary">{r.target_id}</span>
+                </p>
+                <p className="whitespace-pre-wrap">
+                  <span className="font-medium text-text-primary">Reported text: </span>
+                  <span className="text-text-secondary">
+                    {reportedText.has(`${r.target_type}:${r.target_id}`)
+                      ? reportedText.get(`${r.target_type}:${r.target_id}`) || "(no text)"
+                      : "Not available. It may have been deleted."}
+                  </span>
                 </p>
                 <p>
                   <span className="font-medium text-text-primary">Reason: </span>
