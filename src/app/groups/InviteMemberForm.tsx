@@ -32,7 +32,7 @@ export default function InviteMemberForm({ groupId }: Props) {
     >
       <h2 className="text-sm font-semibold text-text-primary">Invite a member</h2>
       <p className="text-sm text-text-secondary">
-        Enter the email of an existing account. They can accept from their Groups page.
+        Enter their email. The invite shows on their Groups page once their account is ready.
       </p>
 
       {state && !state.ok && (
