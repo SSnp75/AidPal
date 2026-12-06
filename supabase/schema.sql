@@ -3084,8 +3084,8 @@ end; $$;
 -- Contributor moderation (incremental, idempotent). Apply after the sections above.
 -- A contributor is a user who owns 10 or more groups (groups.owner_id). The count is
 -- checked live, so existing users qualify as soon as this runs. No backfill.
--- In every group that is NOT private, a contributor may suspend and restore posts and
--- comments, and edit posts. Private groups, group status, and event status are unchanged.
+-- In every group that is NOT private, a contributor may suspend and restore posts and edit
+-- posts (comments need an owner or moderator). Private groups, group status, and event status are unchanged.
 -- Owners and moderators keep their existing powers (can_moderate_group is not widened).
 -- ============================================================
 
@@ -3199,7 +3199,7 @@ begin
   select p.group_id into v_group from comments c join posts p on p.id = c.post_id
   where c.id = _comment;
   if v_group is null then raise exception 'comment not found' using errcode = 'P0002'; end if;
-  if not public.can_moderate_content(v_group) then
+  if not public.can_moderate_group(v_group) then
     raise exception 'not a group moderator' using errcode = '42501'; end if;
   update comments set status = _status where id = _comment;
   return true;
@@ -3237,8 +3237,8 @@ begin
 end;
 $$;
 
--- Status guard: posts and comments accept a contributor in a non-private group. Groups
--- and events keep the owner-or-moderator rule (can_moderate_group).
+-- Status guard: posts accept a contributor in a non-private group. Comments, groups, and
+-- events keep the owner-or-moderator rule (can_moderate_group).
 create or replace function public.guard_content_status()
 returns trigger
 language plpgsql
@@ -3264,7 +3264,7 @@ begin
     v_group := new.group_id;
   end if;
   if v_group is not null and (
-       (tg_table_name in ('posts','comments') and public.can_moderate_content(v_group))
+       (tg_table_name = 'posts' and public.can_moderate_content(v_group))
        or public.can_moderate_group(v_group)
      ) then
     return new;
@@ -3462,6 +3462,7 @@ grant execute on function public.my_group_suspension_until(uuid) to authenticate
 
 -- suspend_group_member: suspend _user in _group for 3 days. Returns the end time.
 -- Rules, checked in order:
+--   0. Private group: refused for everyone.
 --   owner: may suspend any member other than the owner.
 --   moderator: may suspend members (role 'member') only.
 --   contributor (can_moderate_content): may suspend members (role 'member') only.
@@ -3477,13 +3478,17 @@ declare
   v_owner uuid;
   v_role  text;
   v_until timestamptz;
+  v_private boolean;
 begin
   if auth.uid() is null then
     raise exception 'not authenticated' using errcode = '42501';
   end if;
-  select g.owner_id into v_owner from groups g where g.id = _group;
+  select g.owner_id, g.is_private into v_owner, v_private from groups g where g.id = _group;
   if not found then
     raise exception 'group not found' using errcode = 'P0002';
+  end if;
+  if v_private then
+    raise exception 'member suspension is not available in private groups' using errcode = '42501';
   end if;
   if _user = auth.uid() then
     raise exception 'cannot suspend yourself' using errcode = '42501';
@@ -3539,6 +3544,9 @@ as $$
 begin
   if auth.uid() is null then
     raise exception 'not authenticated' using errcode = '42501';
+  end if;
+  if exists (select 1 from groups g where g.id = _group and g.is_private) then
+    raise exception 'member suspension is not available in private groups' using errcode = '42501';
   end if;
   if not (
     public.can_moderate_content(_group)
