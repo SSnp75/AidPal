@@ -874,8 +874,10 @@ drop policy if exists profiles_update   on public.profiles;
 create policy profiles_select on public.profiles
   for select to anon, authenticated using (true);
 
+-- A new profile row cannot start as an admin. Admin status changes only through
+-- the is_admin trigger (an existing admin or the SQL editor).
 create policy profiles_insert on public.profiles
-  for insert to authenticated with check (id = auth.uid());
+  for insert to authenticated with check (id = auth.uid() and is_admin = false);
 
 create policy profiles_update on public.profiles
   for update to authenticated using (id = auth.uid()) with check (id = auth.uid());
@@ -2507,6 +2509,27 @@ begin
 end;
 $$;
 
+-- my_group_invites: the caller's pending invites with the group name. groups RLS hides
+-- a private group from non-members, so the name comes through this definer function.
+-- The invite matches the caller's JWT email, as accept_group_invite does. The name is
+-- null for a suspended group, so the list shows "a group" there, as before.
+create or replace function public.my_group_invites()
+returns table (invite_id uuid, group_name text)
+language sql
+security definer
+set search_path = public
+stable
+as $$
+  select i.id, case when g.status = 'active' then g.name end
+  from group_invites i
+  join groups g on g.id = i.group_id
+  where auth.uid() is not null
+    and lower(i.invited_email) = lower(auth.jwt() ->> 'email');
+$$;
+
+revoke execute on function public.my_group_invites() from public, anon;
+grant execute on function public.my_group_invites() to authenticated;
+
 -- gm_insert: joins also require an active group (suspended groups refuse
 -- non-member joins through the API). Private groups stay invite-only.
 drop policy if exists gm_insert on public.group_members;
@@ -2541,14 +2564,35 @@ create table if not exists public.post_views (
 alter table public.post_views enable row level security;
 
 drop policy if exists post_views_select on public.post_views;
+-- Viewers read only their own rows. Counts come from post_view_counts below.
 create policy post_views_select on public.post_views
   for select to authenticated
-  using (public.can_read_post(post_id));
+  using (user_id = auth.uid());
 
 drop policy if exists post_views_insert on public.post_views;
 create policy post_views_insert on public.post_views
   for insert to authenticated
   with check (user_id = auth.uid() and public.can_read_post(post_id));
+
+-- post_view_counts: view count per post, summed in SQL so the API row cap does not
+-- apply. Counts only posts the caller can read, and returns no viewer IDs.
+create or replace function public.post_view_counts(_post_ids uuid[])
+returns table (post_id uuid, views bigint)
+language sql
+security definer
+set search_path = public
+stable
+as $$
+  select v.post_id, count(*)::bigint
+  from post_views v
+  where v.post_id = any(_post_ids)
+    and auth.uid() is not null
+    and public.can_read_post(v.post_id)
+  group by v.post_id;
+$$;
+
+revoke execute on function public.post_view_counts(uuid[]) from public, anon;
+grant execute on function public.post_view_counts(uuid[]) to authenticated;
 
 -- ============================================================
 -- FEAT-003: public events for anonymous visitors, event cover, volunteer hours.
@@ -2601,6 +2645,24 @@ grant select on public.events to anon;
 alter table public.events add column if not exists cover_url text
   check (cover_url is null or char_length(cover_url) <= 2048);
 
+-- A cover cannot be replaced once set (D7). The app sets it once, right after create.
+create or replace function public.guard_event_cover_write_once()
+returns trigger
+language plpgsql
+set search_path = public
+as $$
+begin
+  if old.cover_url is not null and new.cover_url is distinct from old.cover_url then
+    raise exception 'event cover cannot be replaced' using errcode = '42501';
+  end if;
+  return new;
+end; $$;
+
+drop trigger if exists events_cover_write_once on public.events;
+create trigger events_cover_write_once
+  before update of cover_url on public.events
+  for each row execute function public.guard_event_cover_write_once();
+
 -- Volunteer time pledge in whole hours. The app allows 1, 2, 3, 4, 6, 8.
 alter table public.event_volunteers add column if not exists pledged_hours integer not null default 1
   check (pledged_hours between 1 and 24);
@@ -2642,11 +2704,30 @@ drop policy if exists friend_of_places_select on public.friend_of_places;
 create policy friend_of_places_select on public.friend_of_places
   for select to anon, authenticated using (true);
 
--- Pledge counts are shown, so any signed-in user can read pledge rows.
--- Writes are self only.
+-- Reads and writes are self only. Pledge counts come from friend_of_place_counts,
+-- so other users' user_id values are not exposed.
 drop policy if exists friend_of_pledges_select on public.friend_of_pledges;
 create policy friend_of_pledges_select on public.friend_of_pledges
-  for select to authenticated using (true);
+  for select to authenticated using (user_id = auth.uid());
+
+-- friend_of_place_counts: pledge count per place, for the places passed in. Returns
+-- counts only, no user IDs. Signed-in callers only.
+create or replace function public.friend_of_place_counts(_place_ids uuid[])
+returns table (place_id uuid, friends bigint)
+language sql
+security definer
+set search_path = public
+stable
+as $$
+  select p.place_id, count(*)::bigint
+  from friend_of_pledges p
+  where p.place_id = any(_place_ids)
+    and auth.uid() is not null
+  group by p.place_id;
+$$;
+
+revoke execute on function public.friend_of_place_counts(uuid[]) from public, anon;
+grant execute on function public.friend_of_place_counts(uuid[]) to authenticated;
 
 drop policy if exists friend_of_pledges_insert on public.friend_of_pledges;
 create policy friend_of_pledges_insert on public.friend_of_pledges
