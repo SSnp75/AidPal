@@ -14,7 +14,7 @@ import {
 import { ensureProfile } from "@/app/profile/actions";
 
 export type ActionResult =
-  | { ok: true }
+  | { ok: true; notice?: string }
   | { ok: false; error: string; fieldErrors?: Record<string, string> };
 
 export async function signUp(

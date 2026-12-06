@@ -28,6 +28,7 @@ import {
 import { isReactionType, isModerationStatus } from "@/lib/validation";
 import { buildMediaKey } from "@/lib/storage-path";
 import { formatSuspendedUntil } from "@/lib/suspension";
+import { RECOMMENDED_NOTICE } from "@/lib/invites";
 import type { ActionResult } from "@/app/auth/actions";
 import type { ReactionType, ActivityVerb, ModerationStatus } from "@/types/db";
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -340,24 +341,45 @@ export async function inviteToGroup({
   } = await supabase.auth.getUser();
   if (!user) return { ok: false, error: "Sign in to invite members." };
 
+  const normalizedEmail = email.trim().toLowerCase();
+
+  // An owner or moderator who invites an email with a pending invite recommends that
+  // invite instead. The reply never says whether the email has an account. A contributor
+  // gets 42501 here and continues to the insert.
+  const { data: recommended, error: recommendError } = await supabase.rpc(
+    "recommend_group_invite",
+    { _group: groupId, _email: normalizedEmail }
+  );
+  if (recommendError && recommendError.code !== "42501") {
+    console.error("[inviteToGroup]", recommendError.message);
+    return { ok: false, error: "Could not send invite. Try again." };
+  }
+  if (!recommendError && recommended === true) {
+    revalidatePath(`/groups/${groupId}`);
+    return { ok: true, notice: RECOMMENDED_NOTICE };
+  }
+
   const { error } = await supabase.from("group_invites").insert({
     group_id: groupId,
-    invited_email: email.trim().toLowerCase(),
+    invited_email: normalizedEmail,
     invited_by: user.id,
   });
 
   if (error) {
     console.error("[inviteToGroup]", error.message);
-    // Same reply as a new invite. A "already invited" reply would let a contributor
-    // (who gets no account check) tell which emails were invited by a moderator.
+    // Same reply as a new invite for a contributor, so a contributor (who gets no account
+    // check) cannot learn which emails already have an invite.
     if (error.code === "23505") {
-      // Owners and moderators keep the 'Already invited.' reply. Other callers get ok, so a
-      // contributor cannot learn which emails already have an invite.
-      const { data: canModerate, error: modError } = await supabase.rpc("can_moderate_group", {
-        _group: groupId,
-      });
-      if (modError) return { ok: false, error: "Could not send invite. Try again." };
-      if (canModerate === true) return { ok: false, error: "Already invited." };
+      // A pending invite exists that the check above did not see (a race). Recommend it.
+      // Any other outcome keeps the neutral reply.
+      const { data: recommendedNow, error: recommendNowError } = await supabase.rpc(
+        "recommend_group_invite",
+        { _group: groupId, _email: normalizedEmail }
+      );
+      if (!recommendNowError && recommendedNow === true) {
+        revalidatePath(`/groups/${groupId}`);
+        return { ok: true, notice: RECOMMENDED_NOTICE };
+      }
       return { ok: true };
     }
     if (error.code === "42501") {

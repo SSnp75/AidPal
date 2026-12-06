@@ -4,6 +4,7 @@ import { createClient } from "@/lib/supabase/server";
 import SupabaseNotConfigured from "@/components/SupabaseNotConfigured";
 import InvitationList, { type PendingInvite } from "@/app/groups/InvitationList";
 import type { Group } from "@/types/db";
+import { inviterLabel } from "@/lib/invites";
 
 export default async function GroupsPage() {
   if (!isSupabaseConfigured()) {
@@ -27,15 +28,25 @@ export default async function GroupsPage() {
     .order("created_at", { ascending: false })
     .returns<Group[]>();
 
-  // Pending invitations for the signed-in user's email. my_group_invites returns the
-  // group name, which groups RLS hides from non-members of a private group.
+  // Pending invitations for the signed-in user's email. my_group_invite_cards returns the
+  // group name, which groups RLS hides from non-members of a private group, and the
+  // inviter's handle and display name. It never returns the invitee's own fields.
   let invites: PendingInvite[] = [];
   if (user?.email) {
-    const { data: inviteRows } = await supabase.rpc("my_group_invites");
-    const rows = (inviteRows ?? []) as { invite_id: string; group_name: string | null }[];
+    const { data: inviteRows } = await supabase.rpc("my_group_invite_cards");
+    const rows = (inviteRows ?? []) as {
+      invite_id: string;
+      group_name: string | null;
+      invite_recommended: boolean;
+      recommended_at: string | null;
+      inviter_handle: string | null;
+      inviter_name: string | null;
+    }[];
     invites = rows.map((row) => ({
       id: row.invite_id,
       groupName: row.group_name ?? "a group",
+      recommended: row.invite_recommended,
+      inviterLabel: inviterLabel(row.inviter_handle, row.inviter_name),
     }));
   }
 

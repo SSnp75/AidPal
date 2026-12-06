@@ -42,7 +42,7 @@ export default function InviteMemberForm({ groupId }: Props) {
       )}
       {state?.ok && (
         <p role="status" className="text-sm text-text-secondary">
-          Invite sent.
+          {state.notice ?? "Invite sent."}
         </p>
       )}
 
