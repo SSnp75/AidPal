@@ -16,6 +16,7 @@ import PostBody from "@/components/PostBody";
 import ReportButton from "@/components/ReportButton";
 import MyEventsPanel from "@/components/MyEventsPanel";
 import PostCard from "@/components/dashboard/PostCard";
+import AuthorName from "@/components/AuthorName";
 import { fetchPostsByGroups } from "@/lib/feed";
 import { isVideoMimeType } from "@/lib/validation";
 import ViewTracker from "@/components/ViewTracker";
@@ -293,6 +294,38 @@ export default async function GroupDetailPage({
   for (const a of authorsRes.data ?? [])
     authorNames.set(a.id, a.display_name);
 
+  // Every author on the page (post and comment authors, plus the viewer).
+  const authorIds = Array.from(
+    new Set([
+      ...(posts ?? []).map((p) => p.author_id),
+      ...(commentsRes.data ?? []).map((c) => c.author_id),
+      ...(user ? [user.id] : []),
+    ])
+  );
+
+  // Comment authors who never posted in this group still need a display name.
+  const missingNameIds = authorIds.filter((aid) => !authorNames.has(aid));
+  if (missingNameIds.length) {
+    const { data: extraProfiles } = await supabase
+      .from("profiles")
+      .select("id,display_name")
+      .in("id", missingNameIds)
+      .returns<Pick<Profile, "id" | "display_name">[]>();
+    for (const a of extraProfiles ?? []) authorNames.set(a.id, a.display_name);
+  }
+
+  // Contributor ids only: the RPC returns no counts, so the client never sees them.
+  const contributorIds = new Set<string>();
+  if (authorIds.length) {
+    const { data: contributorRows } = await supabase.rpc("contributor_author_ids", {
+      _user_ids: authorIds,
+    });
+    for (const r of (contributorRows ?? []) as { user_id: string }[]) {
+      contributorIds.add(r.user_id);
+    }
+  }
+  const viewerIsContributor = Boolean(user) && contributorIds.has(user!.id);
+
   const bookmarkedSet = new Set(
     (bookmarksRes.data ?? []).map((b) => b.post_id)
   );
@@ -462,7 +495,12 @@ export default async function GroupDetailPage({
                     }`}
                   >
                     <div className="mb-1 flex items-center gap-2">
-                      <p className="text-xs text-text-secondary">{authorName}</p>
+                      <p className="text-xs text-text-secondary">
+                        <AuthorName
+                          name={authorName}
+                          isContributor={contributorIds.has(post.author_id)}
+                        />
+                      </p>
                       {postSuspended && (
                         <span className="rounded-full bg-secondary px-2 py-0.5 text-[11px] text-text-secondary">
                           Suspended
@@ -551,7 +589,10 @@ export default async function GroupDetailPage({
                                 }`}
                               >
                                 <span className="text-text-secondary">
-                                  {authorNames.get(c.author_id) ?? "Someone"}:
+                                  <AuthorName
+                                    name={authorNames.get(c.author_id) ?? "Someone"}
+                                    isContributor={contributorIds.has(c.author_id)}
+                                  />:
                                 </span>{" "}
                                 <span className="text-text-primary">{c.body}</span>
                                 {commentSuspended && (
