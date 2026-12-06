@@ -160,8 +160,10 @@ export async function createEvent(
     const coverFailed =
       "The event was created, but its cover image could not be uploaded, so it has no cover. Do not submit the form again.";
     const coverKey = buildEventCoverKey(newId, crypto.randomUUID(), cover.type);
+    // Public events keep the public media bucket. Other events use the private bucket.
+    const coverBucket = scope === "public" ? "media" : "event-covers";
     const { error: uploadError } = await supabase.storage
-      .from("media")
+      .from(coverBucket)
       .upload(coverKey, await cover.arrayBuffer(), {
         contentType: cover.type,
         upsert: false,
@@ -170,10 +172,15 @@ export async function createEvent(
       console.error("[createEvent] cover upload", uploadError.message);
       return { ok: false, error: coverFailed };
     }
-    const { data: urlData } = supabase.storage.from("media").getPublicUrl(coverKey);
+    // Public covers store the public media URL. Other covers store the object path,
+    // and the event pages sign it for each viewer.
+    const coverColumns =
+      scope === "public"
+        ? { cover_url: supabase.storage.from("media").getPublicUrl(coverKey).data.publicUrl }
+        : { cover_path: coverKey };
     const { error: coverError } = await supabase
       .from("events")
-      .update({ cover_url: urlData.publicUrl })
+      .update(coverColumns)
       .eq("id", newId);
     if (coverError) {
       console.error("[createEvent] cover update", coverError.message);

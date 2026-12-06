@@ -5,6 +5,7 @@ import SupabaseNotConfigured from "@/components/SupabaseNotConfigured";
 import ScopeBadge from "@/components/ScopeBadge";
 import CreateEventForm from "@/components/CreateEventForm";
 import MyEventsPanel from "@/components/MyEventsPanel";
+import { resolveEventCovers } from "@/lib/event-cover";
 import type { Event } from "@/types/db";
 
 // Upcoming-first comparator (design.md §8.1): future starts_at asc →
@@ -46,6 +47,7 @@ export default async function EventsPage() {
     .returns<Event[]>();
 
   const events = eventsData ?? [];
+  const coverUrls = await resolveEventCovers(supabase, events);
 
   // Server component: renders once per request, so the sort time is per request by design.
   // eslint-disable-next-line react-hooks/purity
@@ -123,6 +125,7 @@ export default async function EventsPage() {
         <ul className="space-y-3">
           {events.map((e) => {
             const when = dateLabel(e);
+            const coverUrl = coverUrls.get(e.id);
             const groupName = e.group_id
               ? groupNames.get(e.group_id)
               : undefined;
@@ -131,9 +134,9 @@ export default async function EventsPage() {
                 key={e.id}
                 className="rounded-2xl border border-border bg-card p-4"
               >
-                {e.cover_url && (
+                {coverUrl && (
                   <img
-                    src={e.cover_url}
+                    src={coverUrl}
                     alt=""
                     className="mb-3 h-40 w-full rounded-lg object-cover"
                   />

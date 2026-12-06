@@ -9,6 +9,7 @@ import InterestButton from "@/components/InterestButton";
 import TaskStatusControl from "@/components/TaskStatusControl";
 import ReportButton from "@/components/ReportButton";
 import { addTask, assignTask, deleteTask } from "@/app/events/actions";
+import { resolveEventCovers } from "@/lib/event-cover";
 import type { Event, EventTask, TaskStatus, Profile } from "@/types/db";
 
 const STATUS_ORDER: TaskStatus[] = ["todo", "in_progress", "done"];
@@ -55,6 +56,8 @@ export default async function EventDetailPage({
     .single<Event>();
 
   if (!event) notFound();
+
+  const coverUrl = (await resolveEventCovers(supabase, [event])).get(event.id) ?? null;
 
   // Tasks, volunteers, and management need a signed-in viewer. Anonymous
   // visitors see the public event details only.
@@ -180,9 +183,9 @@ export default async function EventDetailPage({
     <div className="mx-auto w-full max-w-6xl px-4 py-8">
       {/* Header */}
       <header className="rounded-2xl border border-border bg-card p-5">
-        {event.cover_url && (
+        {coverUrl && (
           <img
-            src={event.cover_url}
+            src={coverUrl}
             alt=""
             className="mb-4 max-h-80 w-full rounded-xl object-cover"
           />
