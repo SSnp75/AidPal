@@ -3803,3 +3803,52 @@ begin
   end if;
 end
 $cron$;
+
+-- ============================================================
+-- Profile handle (FEAT-H1). Incremental, idempotent.
+-- Apply after the sections above. Re-running this block changes nothing.
+-- ============================================================
+alter table public.profiles add column if not exists handle text;
+
+do $h$
+begin
+  if not exists (select 1 from pg_constraint where conname = 'profiles_handle_format') then
+    alter table public.profiles
+      add constraint profiles_handle_format
+      check (handle is null or handle ~ '^[a-z][a-z0-9_]{2,19}$');
+  end if;
+end
+$h$;
+
+create unique index if not exists profiles_handle_key on public.profiles (handle);
+
+-- The only app write path for a handle. Scoped to the caller through auth.uid().
+create or replace function public.set_my_handle(_handle text)
+returns text
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_handle text;
+begin
+  if auth.uid() is null then
+    raise exception 'not authenticated' using errcode = '42501';
+  end if;
+  v_handle := lower(btrim(coalesce(_handle, '')));
+  if v_handle !~ '^[a-z][a-z0-9_]{2,19}$' then
+    raise exception 'invalid handle' using errcode = '22023';
+  end if;
+  update public.profiles
+     set handle = v_handle,
+         updated_at = now()
+   where id = auth.uid();
+  if not found then
+    raise exception 'profile not found' using errcode = 'P0002';
+  end if;
+  return v_handle;
+end;
+$$;
+
+revoke execute on function public.set_my_handle(text) from public, anon;
+grant execute on function public.set_my_handle(text) to authenticated;
