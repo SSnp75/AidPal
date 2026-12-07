@@ -78,7 +78,7 @@ export default function InvitationList({ invites }: Props) {
                 type="button"
                 disabled={isPending}
                 onClick={() => run(() => declineGroupInvite({ inviteId: invite.id }))}
-                className="min-h-11 rounded-full bg-secondary px-4 py-2 text-sm text-text-primary hover:bg-accent-light hover:text-white disabled:opacity-50 transition-colors sm:min-h-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-card"
+                className="min-h-11 rounded-full border border-border bg-secondary px-4 py-2 text-sm text-text-primary hover:bg-accent-light hover:text-white disabled:opacity-50 transition-colors sm:min-h-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-card"
               >
                 Decline
               </button>
