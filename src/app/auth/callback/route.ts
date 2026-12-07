@@ -47,13 +47,14 @@ export async function GET(request: NextRequest) {
     const fallbackName =
       (user.email?.split("@")[0] ?? "").slice(0, 60) || "New user";
 
-    await supabase.from("profiles").upsert(
+    const { error: profileError } = await supabase.from("profiles").upsert(
       {
         id: user.id,
         display_name: fallbackName,
       },
       { onConflict: "id", ignoreDuplicates: true }
     );
+    if (profileError) console.error("[auth/callback] profile upsert", profileError.message);
 
     try {
       if (await claimSignUpHandle(supabase, user)) {
