@@ -33,9 +33,9 @@ export default async function ProfilePage() {
   return (
     <div className="mx-auto w-full max-w-6xl px-4 py-8">
       <div className="mx-auto max-w-lg">
-        <h1 className="text-2xl font-bold text-text-primary mb-6">Your Profile</h1>
+        <h1 className="text-2xl font-bold text-teal-400 mb-6">Your Profile</h1>
 
-        <div className="rounded-xl border border-border bg-card p-6 space-y-4">
+        <div className="rounded-xl border border-gray-800 bg-gray-900/50 p-6 space-y-4">
           {profile.avatar_url && (
             <img
               src={profile.avatar_url}
@@ -61,7 +61,7 @@ export default async function ProfilePage() {
 
           <Link
             href="/profile/edit"
-            className="inline-block rounded-full bg-accent px-4 py-2 text-sm text-white font-medium hover:bg-accent-light transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-card"
+            className="inline-block rounded bg-teal-600 px-4 py-2 text-sm text-white hover:bg-teal-500 transition-colors"
           >
             Edit Profile
           </Link>
