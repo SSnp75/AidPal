@@ -3783,7 +3783,7 @@ create trigger groups_set_created_by
   for each row execute function public.set_group_created_by();
 
 -- ============================================================
--- Invite lookup schedule (pg_cron). Apply after run_invite_lookup (block C) exists.
+-- Invite lookup schedule (pg_cron). Apply last, after run_invite_lookup (block C) exists.
 -- Before this block: enable pg_cron in the Supabase Dashboard under Database > Extensions.
 -- This block does not create the extension. If pg_cron is not enabled, the block raises a
 -- NOTICE and the rest of the file still applies. After enabling pg_cron, re-run this block.
@@ -3917,4 +3917,4 @@ grant execute on function public.my_group_invite_cards() to authenticated;
 -- ============================================================
 revoke insert, update on public.profiles from authenticated;
 grant insert (id, display_name, avatar_url, bio, updated_at) on public.profiles to authenticated;
-grant update (display_name, avatar_url, bio, updated_at) on public.profiles to authenticated;
+grant update (id, display_name, avatar_url, bio, updated_at) on public.profiles to authenticated;
