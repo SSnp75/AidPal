@@ -41,14 +41,14 @@ export default function ChooseHandleForm({ initialHandle }: Props) {
           with a letter.
         </p>
         {fieldErrors.handle && (
-          <p id="handle-error" className="mt-1 text-sm text-reaction-love">
+          <p id="handle-error" className="mt-1 text-sm text-error">
             {fieldErrors.handle}
           </p>
         )}
       </div>
 
       {state && !state.ok && !state.fieldErrors && (
-        <p role="alert" className="text-sm text-reaction-love">
+        <p role="alert" className="text-sm text-error">
           {state.error}
         </p>
       )}

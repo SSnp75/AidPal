@@ -18,6 +18,7 @@
   --reaction-like:    #5b6b7f;  /* soft slate / blue-grey */
   --reaction-love:    #a97e86;  /* muted rose / dusty-pink */
   --reaction-dislike: #938a73;  /* muted amber / taupe */
+  --error:            #8a4a58;  /* form error text: 5.4:1 on #e9eaec, 6.2:1 on #f7f8fa (WCAG AA) */
   --reaction-bg:      #eef2fb;  /* active chip bg — same faint-blue family */
 
   --background: var(--primary);
@@ -44,6 +45,7 @@
   --color-reaction-love: var(--reaction-love);
   --color-reaction-dislike: var(--reaction-dislike);
   --color-reaction-bg: var(--reaction-bg);
+  --color-error: var(--error);
 
   --font-sans: var(--font-geist-sans);
   --font-mono: var(--font-geist-mono);

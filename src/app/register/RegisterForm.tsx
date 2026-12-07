@@ -87,7 +87,7 @@ export default function RegisterForm() {
               underscores. Starts with a letter.
             </p>
             {fieldErrors.handle && (
-              <p id="handle-error" className="mt-1 text-sm text-red-400">
+              <p id="handle-error" className="mt-1 text-sm text-error">
                 {fieldErrors.handle}
               </p>
             )}
