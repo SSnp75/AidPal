@@ -46,7 +46,7 @@ export default async function HomePage() {
 
   // Derive the profile card data from the current user when trivially available.
   let displayName = "Guest";
-  let handle = "guest";
+  let handle: string | null = null;
   let viewerSignedIn = false;
   let createdGroups: GroupSummary[] = [];
   let memberGroups: GroupSummary[] = [];
@@ -70,7 +70,7 @@ export default async function HomePage() {
 
       const name = profile?.display_name || user.email?.split("@")[0] || "Guest";
       displayName = name;
-      handle = profile?.handle ?? displayName;
+      handle = profile?.handle ?? null;
 
       // Groups this user owns (created).
       const { data: owned } = await supabase
