@@ -57,7 +57,7 @@ export default function InvitationList({ invites }: Props) {
                   <strong className="font-semibold">{invite.groupName}</strong>
                 </p>
                 <p className="text-sm text-text-secondary">
-                  Recommended by {invite.inviterLabel}
+                  Invited by {invite.inviterLabel}
                 </p>
               </div>
             ) : (
