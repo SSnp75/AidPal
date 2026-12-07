@@ -3898,7 +3898,7 @@ as $$
          p.handle
   from group_invites i
   join groups g on g.id = i.group_id
-  join profiles p on p.id = i.invited_by
+  left join profiles p on p.id = i.invited_by
   where auth.uid() is not null
     and lower(i.invited_email) = lower(auth.jwt() ->> 'email')
     and i.status = 'ready'
