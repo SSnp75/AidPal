@@ -45,17 +45,17 @@ export default async function ProfilePage() {
           )}
 
           <div>
-            <span className="block text-xs text-text-secondary">Display name</span>
-            <span className="text-lg text-text-primary">{profile.display_name}</span>
+            <span className="block text-xs text-gray-500">Display name</span>
+            <span className="text-lg text-white">{profile.display_name}</span>
             {profile.handle && (
-              <p className="text-sm text-text-secondary">@{profile.handle}</p>
+              <p className="text-sm text-gray-400">@{profile.handle}</p>
             )}
           </div>
 
           {profile.bio && (
             <div>
-              <span className="block text-xs text-text-secondary">Bio</span>
-              <p className="text-text-primary">{profile.bio}</p>
+              <span className="block text-xs text-gray-500">Bio</span>
+              <p className="text-gray-300">{profile.bio}</p>
             </div>
           )}
 
