@@ -344,8 +344,10 @@ export async function inviteToGroup({
   const normalizedEmail = email.trim().toLowerCase();
 
   // An owner or moderator who invites an email with a pending invite recommends that
-  // invite instead. The reply never says whether the email has an account. A contributor
-  // gets 42501 here and continues to the insert.
+  // invite instead. A recommended invite returns the notice, which does not say whether the
+  // email has an account. When there is no pending invite, the insert below still runs, so an
+  // owner or moderator can get the existing account-check reply (42501) for an unknown email.
+  // A contributor gets 42501 here and continues to the insert.
   const { data: recommended, error: recommendError } = await supabase.rpc(
     "recommend_group_invite",
     { _group: groupId, _email: normalizedEmail }
