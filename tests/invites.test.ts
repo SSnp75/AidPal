@@ -9,18 +9,14 @@ describe("RECOMMENDED_NOTICE", () => {
 
 describe("inviterLabel", () => {
   it("prefers the @handle when set", () => {
-    expect(inviterLabel("alice_01", "Alice Smith")).toBe("@alice_01");
+    expect(inviterLabel("alice_01")).toBe("@alice_01");
   });
 
-  it("falls back to the display name when there is no handle", () => {
-    expect(inviterLabel(null, "Alice Smith")).toBe("Alice Smith");
-  });
-
-  it("uses a generic label when neither is set", () => {
-    expect(inviterLabel(null, null)).toBe("a group member");
+  it("falls back to a generic label when there is no handle", () => {
+    expect(inviterLabel(null)).toBe("a group member");
   });
 
   it("treats an empty handle as not set", () => {
-    expect(inviterLabel("", "Alice Smith")).toBe("Alice Smith");
+    expect(inviterLabel("")).toBe("a group member");
   });
 });

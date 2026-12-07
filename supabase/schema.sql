@@ -3880,10 +3880,12 @@ begin
   return found;
 end;
 $$;
--- my_group_invite_cards: the caller's own ready invites, with the inviter's handle and display
--- name. No invitee fields, no auth.users, no email.
+-- my_group_invite_cards: the caller's own ready invites, with the inviter's handle only. No
+-- invitee fields, no auth.users, no email.
+-- Drop first: create or replace cannot change a returns table shape (error 42P13).
+drop function if exists public.my_group_invite_cards();
 create or replace function public.my_group_invite_cards()
-returns table (invite_id uuid, group_name text, invite_recommended boolean, recommended_at timestamptz, inviter_handle text, inviter_name text)
+returns table (invite_id uuid, group_name text, invite_recommended boolean, recommended_at timestamptz, inviter_handle text)
 language sql
 security definer
 set search_path = public
@@ -3893,8 +3895,7 @@ as $$
          case when g.status = 'active' then g.name end,
          i.invite_recommended,
          i.recommended_at,
-         p.handle,
-         p.display_name
+         p.handle
   from group_invites i
   join groups g on g.id = i.group_id
   join profiles p on p.id = i.invited_by

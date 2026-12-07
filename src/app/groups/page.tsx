@@ -40,13 +40,12 @@ export default async function GroupsPage() {
       invite_recommended: boolean;
       recommended_at: string | null;
       inviter_handle: string | null;
-      inviter_name: string | null;
     }[];
     invites = rows.map((row) => ({
       id: row.invite_id,
       groupName: row.group_name ?? "a group",
       recommended: row.invite_recommended,
-      inviterLabel: inviterLabel(row.inviter_handle, row.inviter_name),
+      inviterLabel: inviterLabel(row.inviter_handle),
     }));
   }
 

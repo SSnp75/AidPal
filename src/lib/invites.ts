@@ -2,11 +2,10 @@
 export const RECOMMENDED_NOTICE = "Recommended. The invitee will see it.";
 
 /**
- * Names the inviter on a recommended invite: the @handle when set, else the display
- * name, else a generic label.
+ * Names the inviter on a recommended invite: the @handle when set, else a generic label.
+ * Display names are never shown on the invite card.
  */
-export function inviterLabel(handle: string | null, name: string | null): string {
+export function inviterLabel(handle: string | null): string {
   if (handle) return `@${handle}`;
-  if (name) return name;
   return "a group member";
 }
