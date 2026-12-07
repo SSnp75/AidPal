@@ -47,9 +47,6 @@ export default async function ProfilePage() {
           <div>
             <span className="block text-xs text-gray-500">Display name</span>
             <span className="text-lg text-white">{profile.display_name}</span>
-            {profile.handle && (
-              <p className="text-sm text-gray-400">@{profile.handle}</p>
-            )}
           </div>
 
           {profile.bio && (
@@ -67,6 +64,9 @@ export default async function ProfilePage() {
           </Link>
         </div>
 
+        {profile.handle && (
+          <p className="mt-4 text-sm text-text-secondary">@{profile.handle}</p>
+        )}
         {!profile.handle && (
           <section className="mt-6 rounded-xl border border-border bg-card p-6">
             <h2 className="text-lg font-semibold text-text-primary">Choose your @handle</h2>
