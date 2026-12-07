@@ -48,7 +48,7 @@ export default function LeftSidebar({
         <p className="mt-3 text-lg font-semibold text-text-primary">
           {displayName}
         </p>
-        <p className="text-sm text-text-secondary">{handle ? `@${handle}` : displayName}</p>
+        {handle && <p className="text-sm text-text-secondary">@{handle}</p>}
 
         <dl className="mt-4 flex items-center justify-between border-t border-border pt-4 text-center">
           <div className="flex-1">
