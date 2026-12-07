@@ -3487,9 +3487,6 @@ begin
   if not found then
     raise exception 'group not found' using errcode = 'P0002';
   end if;
-  if v_private then
-    raise exception 'member suspension is not available in private groups' using errcode = '42501';
-  end if;
   if _user = auth.uid() then
     raise exception 'cannot suspend yourself' using errcode = '42501';
   end if;
@@ -3518,6 +3515,10 @@ begin
   else
     raise exception 'not allowed to suspend' using errcode = '42501';
   end if;
+  -- Checked after the caller's role, so a non-member gets 'not allowed' and learns nothing about the group.
+  if v_private then
+    raise exception 'member suspension is not available in private groups' using errcode = '42501';
+  end if;
   insert into group_member_suspensions (group_id, user_id, suspended_by, suspended_until, created_at)
   values (_group, _user, auth.uid(), now() + interval '3 days', now())
   on conflict (group_id, user_id) where lifted_at is null
@@ -3545,9 +3546,6 @@ begin
   if auth.uid() is null then
     raise exception 'not authenticated' using errcode = '42501';
   end if;
-  if exists (select 1 from groups g where g.id = _group and g.is_private) then
-    raise exception 'member suspension is not available in private groups' using errcode = '42501';
-  end if;
   if not (
     public.can_moderate_content(_group)
     or exists (
@@ -3559,6 +3557,10 @@ begin
     )
   ) then
     raise exception 'not allowed to lift' using errcode = '42501';
+  end if;
+  -- Checked after the caller's rights, so a non-member gets 'not allowed to lift'.
+  if exists (select 1 from groups g where g.id = _group and g.is_private) then
+    raise exception 'member suspension is not available in private groups' using errcode = '42501';
   end if;
   update group_member_suspensions set lifted_at = now()
     where group_id = _group and user_id = _user and lifted_at is null;
