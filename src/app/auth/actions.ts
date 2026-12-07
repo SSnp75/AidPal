@@ -66,12 +66,13 @@ export async function signUp(
   // Branch: does the project require email confirmation?
   if (data.session) {
     // Confirmation disabled — session exists immediately
+    let handleTaken = false;
     try {
-      await ensureProfile();
+      handleTaken = await ensureProfile();
     } catch (e) {
       console.error("[signUp] ensureProfile failed", e);
     }
-    redirect("/profile/edit");
+    redirect(handleTaken ? "/profile/edit?handle=taken" : "/profile/edit");
   }
 
   // Confirmation required — no session yet

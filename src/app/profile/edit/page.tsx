@@ -6,7 +6,12 @@ import type { Profile } from "@/types/db";
 import ProfileEditForm from "./ProfileEditForm";
 import ChooseHandleForm from "../ChooseHandleForm";
 
-export default async function ProfileEditPage() {
+export default async function ProfileEditPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ handle?: string }>;
+}) {
+  const { handle: handleFlag } = await searchParams;
   if (!isSupabaseConfigured()) {
     return (
       <div className="mx-auto w-full max-w-6xl px-4 py-8">
@@ -38,7 +43,10 @@ export default async function ProfileEditPage() {
         }}
       />
       <div className="mx-auto mt-10 max-w-md">
-        <ChooseHandleForm initialHandle={profile?.handle ?? null} />
+        <ChooseHandleForm
+          initialHandle={profile?.handle ?? null}
+          handleTaken={handleFlag === "taken"}
+        />
       </div>
     </div>
   );

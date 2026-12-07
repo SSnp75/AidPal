@@ -19,7 +19,7 @@ import type { ActionResult } from "@/app/auth/actions";
  * Inserts with a fallback display_name derived from the email; does nothing
  * if the row already exists.
  */
-export async function ensureProfile(): Promise<void> {
+export async function ensureProfile(): Promise<boolean> {
   const supabase = await createClient();
   const {
     data: { user },
@@ -44,9 +44,10 @@ export async function ensureProfile(): Promise<void> {
   }
 
   try {
-    await claimSignUpHandle(supabase, user);
+    return await claimSignUpHandle(supabase, user);
   } catch (e) {
     console.error("[ensureProfile] handle claim failed", e);
+    return false;
   }
 }
 

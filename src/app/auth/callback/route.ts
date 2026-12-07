@@ -56,7 +56,10 @@ export async function GET(request: NextRequest) {
     );
 
     try {
-      await claimSignUpHandle(supabase, user);
+      if (await claimSignUpHandle(supabase, user)) {
+        // Replaces only the location header, so the session cookies already set on this response still apply.
+        response.headers.set("location", new URL("/profile/edit?handle=taken", request.url).toString());
+      }
     } catch (e) {
       console.error("[auth/callback] handle claim failed", e);
     }

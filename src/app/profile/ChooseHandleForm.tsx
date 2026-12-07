@@ -6,9 +6,11 @@ import type { ActionResult } from "@/app/auth/actions";
 
 interface Props {
   initialHandle: string | null;
+  /** True when sign-up could not claim the handle the user chose. */
+  handleTaken?: boolean;
 }
 
-export default function ChooseHandleForm({ initialHandle }: Props) {
+export default function ChooseHandleForm({ initialHandle, handleTaken = false }: Props) {
   const [state, formAction, pending] = useActionState<
     ActionResult | null,
     FormData
@@ -47,6 +49,11 @@ export default function ChooseHandleForm({ initialHandle }: Props) {
         )}
       </div>
 
+      {handleTaken && !state && (
+        <p role="alert" className="text-sm text-error">
+          That handle is taken. Choose another.
+        </p>
+      )}
       {state && !state.ok && !state.fieldErrors && (
         <p role="alert" className="text-sm text-error">
           {state.error}
