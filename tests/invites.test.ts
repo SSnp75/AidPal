@@ -2,8 +2,8 @@ import { describe, it, expect } from "vitest";
 import { RECOMMENDED_NOTICE, inviterLabel } from "@/lib/invites";
 
 describe("RECOMMENDED_NOTICE", () => {
-  it("says the invitee will see the invite, without revealing account status", () => {
-    expect(RECOMMENDED_NOTICE).toBe("Recommended. The invitee will see it.");
+  it("says the invitee will see the invite once it is ready, without revealing account status", () => {
+    expect(RECOMMENDED_NOTICE).toBe("Recommended. The invitee will see it once the invite is ready.");
   });
 });
 
