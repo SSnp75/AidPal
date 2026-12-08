@@ -36,7 +36,7 @@ export default function ChooseHandleForm({ initialHandle, handleTaken = false }:
           aria-describedby={
             fieldErrors.handle ? "handle-hint handle-error" : "handle-hint"
           }
-          className="w-full rounded-xl border border-text-secondary bg-secondary px-3 py-2 text-sm text-text-primary placeholder:text-text-secondary/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+          className="w-full rounded-xl border border-text-secondary bg-secondary px-3 py-2 text-base text-text-primary placeholder:text-text-secondary/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
         />
         <p id="handle-hint" className="mt-1 text-sm text-text-secondary">
           3-20 characters: lowercase letters, numbers, or underscores. Starts
