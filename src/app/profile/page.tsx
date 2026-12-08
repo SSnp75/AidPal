@@ -40,7 +40,7 @@ export default async function ProfilePage() {
             <img
               src={profile.avatar_url}
               alt={`${profile.display_name}'s avatar`}
-              className="w-20 h-20 rounded-full object-cover border border-border"
+              className="w-20 h-20 rounded-full object-cover border border-gray-700"
             />
           )}
 
