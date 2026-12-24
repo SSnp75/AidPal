@@ -1432,7 +1432,7 @@ alter table public.activities drop constraint if exists activities_verb_check;
 alter table public.activities add constraint activities_verb_check
   check (verb in (
     'created_post','commented','reacted','joined_group','created_group','bookmarked',
-    'sent_friend_request','accepted_friend'
+    'sent_friend_request','accepted_friend','created_event','volunteered_for_event'
   ));
 
 -- ============================================================
