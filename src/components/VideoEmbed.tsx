@@ -1,6 +1,7 @@
 "use client";
 import { useState } from "react";
 import { recordVideoPlay } from "@/app/groups/actions";
+import OpenOriginalLink from "@/components/OpenOriginalLink";
 import { embedSrc, type VideoRef } from "@/lib/video-embed";
 
 const PROVIDER_LABEL = { youtube: "YouTube", vimeo: "Vimeo" } as const;
@@ -14,13 +15,16 @@ const SANDBOX = "allow-scripts allow-same-origin allow-popups";
  * Play facade for one YouTube or Vimeo video. The iframe is not mounted until the
  * viewer clicks play. That click counts as one play: it calls recordVideoPlay and
  * then mounts the player. Playback does not wait for the tracking call.
+ * The "Open original" link under the player goes to href, the URL the viewer pasted.
  */
 export default function VideoEmbed({
   video,
+  href,
   postId,
   commentId,
 }: {
   video: VideoRef;
+  href: string;
   postId?: string;
   commentId?: string;
 }) {
@@ -41,34 +45,37 @@ export default function VideoEmbed({
   }
 
   return (
-    <div className="aspect-video w-full max-w-xl overflow-hidden rounded-lg border border-border bg-secondary">
-      {playing ? (
-        <iframe
-          src={embedSrc(video)}
-          title={`${label} video player`}
-          sandbox={SANDBOX}
-          referrerPolicy="strict-origin-when-cross-origin"
-          loading="lazy"
-          allow="autoplay; encrypted-media; picture-in-picture"
-          allowFullScreen
-          className="h-full w-full border-0"
-        />
-      ) : (
-        <button
-          type="button"
-          onClick={play}
-          aria-label={`Play ${label} video`}
-          className="flex h-full w-full flex-col items-center justify-center gap-2 px-4 text-sm font-medium text-text-primary transition-colors hover:bg-card focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
-        >
-          <span
-            aria-hidden="true"
-            className="flex h-12 w-12 items-center justify-center rounded-full bg-accent text-lg text-white"
+    <>
+      <div className="aspect-video w-full max-w-xl overflow-hidden rounded-lg border border-border bg-secondary">
+        {playing ? (
+          <iframe
+            src={embedSrc(video)}
+            title={`${label} video player`}
+            sandbox={SANDBOX}
+            referrerPolicy="strict-origin-when-cross-origin"
+            loading="lazy"
+            allow="autoplay; encrypted-media; picture-in-picture"
+            allowFullScreen
+            className="h-full w-full border-0"
+          />
+        ) : (
+          <button
+            type="button"
+            onClick={play}
+            aria-label={`Play ${label} video`}
+            className="flex h-full w-full flex-col items-center justify-center gap-2 px-4 text-sm font-medium text-text-primary transition-colors hover:bg-card focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
           >
-            {"\u25B6"}
-          </span>
-          <span>Play {label} video</span>
-        </button>
-      )}
-    </div>
+            <span
+              aria-hidden="true"
+              className="flex h-12 w-12 items-center justify-center rounded-full bg-accent text-lg text-white"
+            >
+              {"\u25B6"}
+            </span>
+            <span>Play {label} video</span>
+          </button>
+        )}
+      </div>
+      <OpenOriginalLink href={href} />
+    </>
   );
 }

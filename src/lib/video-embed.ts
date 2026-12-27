@@ -63,13 +63,16 @@ export function parseVideoLink(raw: string): VideoRef | null {
   return null;
 }
 
+export type VideoLink = { video: VideoRef; href: string };
+
 /**
  * Returns the supported videos linked in text, in order, without duplicates.
- * Text that is not an http(s) link is ignored.
+ * Each video keeps the URL as the user wrote it, after validation. Text that is
+ * not an http(s) link is ignored.
  */
-export function extractVideoEmbeds(text: string): VideoRef[] {
+export function extractVideoLinks(text: string): VideoLink[] {
   const seen = new Set<string>();
-  const videos: VideoRef[] = [];
+  const links: VideoLink[] = [];
   for (const seg of linkify(text)) {
     if (seg.type !== "link") continue;
     const video = parseVideoLink(seg.href);
@@ -77,9 +80,14 @@ export function extractVideoEmbeds(text: string): VideoRef[] {
     const key = `${video.provider}:${video.videoId}`;
     if (seen.has(key)) continue;
     seen.add(key);
-    videos.push(video);
+    links.push({ video, href: seg.href });
   }
-  return videos;
+  return links;
+}
+
+/** Returns the supported videos linked in text, in order, without duplicates. */
+export function extractVideoEmbeds(text: string): VideoRef[] {
+  return extractVideoLinks(text).map((link) => link.video);
 }
 
 /**

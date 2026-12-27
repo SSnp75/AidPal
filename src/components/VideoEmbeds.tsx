@@ -1,5 +1,5 @@
 import VideoEmbed from "@/components/VideoEmbed";
-import { extractVideoEmbeds } from "@/lib/video-embed";
+import { extractVideoLinks } from "@/lib/video-embed";
 
 /**
  * Play facades for each supported YouTube or Vimeo link in text. Renders nothing
@@ -15,14 +15,16 @@ export default function VideoEmbeds({
   postId?: string;
   commentId?: string;
 }) {
-  const videos = extractVideoEmbeds(text);
-  if (videos.length === 0) return null;
+  const links = extractVideoLinks(text);
+  if (links.length === 0) return null;
+
   return (
     <div className="mt-1.5 space-y-2">
-      {videos.map((video) => (
+      {links.map(({ video, href }) => (
         <VideoEmbed
           key={`${video.provider}:${video.videoId}`}
           video={video}
+          href={href}
           postId={postId}
           commentId={commentId}
         />
