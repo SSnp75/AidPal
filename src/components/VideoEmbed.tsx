@@ -1,21 +1,20 @@
 "use client";
-import { useState } from "react";
+import { useCallback, useEffect, useId, useRef } from "react";
 import { recordVideoPlay } from "@/app/groups/actions";
 import OpenOriginalLink from "@/components/OpenOriginalLink";
+import VideoDialog from "@/components/VideoDialog";
 import { embedSrc, type VideoRef } from "@/lib/video-embed";
+import { startVideo, stopVideo, useActiveVideo } from "@/lib/video-playback";
 
 const PROVIDER_LABEL = { youtube: "YouTube", vimeo: "Vimeo" } as const;
 
-// The players need scripts and their own origin. allow-same-origin does not give the
-// frame access to AidPal, because the frame's origin is youtube-nocookie.com or
-// player.vimeo.com. No forms, no top navigation.
-const SANDBOX = "allow-scripts allow-same-origin allow-popups";
-
 /**
- * Play facade for one YouTube or Vimeo video. The iframe is not mounted until the
- * viewer clicks play. That click counts as one play: it calls recordVideoPlay and
- * then mounts the player. Playback does not wait for the tracking call.
- * The "Open original" link under the player goes to href, the URL the viewer pasted.
+ * Placeholder for one YouTube or Vimeo video. The page renders only this box: the
+ * provider name, a play button and the "Open original" link. No iframe and no
+ * third-party request happen until the viewer clicks play. That click counts as one
+ * play: it calls recordVideoPlay and opens the player in a dialog. Playback does not
+ * wait for the tracking call. Only one embed plays at a time, see video-playback.ts.
+ * The "Open original" link goes to href, the URL the viewer pasted.
  */
 export default function VideoEmbed({
   video,
@@ -28,11 +27,22 @@ export default function VideoEmbed({
   postId?: string;
   commentId?: string;
 }) {
-  const [playing, setPlaying] = useState(false);
+  const instanceId = useId();
+  const isActive = useActiveVideo() === instanceId;
+  const playRef = useRef<HTMLButtonElement>(null);
   const label = PROVIDER_LABEL[video.provider];
 
+  // If this embed unmounts while its video is playing, clear the shared state.
+  useEffect(() => () => stopVideo(instanceId), [instanceId]);
+
+  const close = useCallback(() => {
+    stopVideo(instanceId);
+    // The dialog is still mounted here, so focus returns to the placeholder's play button.
+    playRef.current?.focus();
+  }, [instanceId]);
+
   function play() {
-    setPlaying(true);
+    startVideo(instanceId);
     if (!postId && !commentId) return;
     recordVideoPlay({
       provider: video.provider,
@@ -45,37 +55,29 @@ export default function VideoEmbed({
   }
 
   return (
-    <>
-      <div className="aspect-video w-full max-w-xl overflow-hidden rounded-lg border border-border bg-secondary">
-        {playing ? (
-          <iframe
-            src={embedSrc(video)}
-            title={`${label} video player`}
-            sandbox={SANDBOX}
-            referrerPolicy="strict-origin-when-cross-origin"
-            loading="lazy"
-            allow="autoplay; encrypted-media; picture-in-picture"
-            allowFullScreen
-            className="h-full w-full border-0"
-          />
-        ) : (
-          <button
-            type="button"
-            onClick={play}
-            aria-label={`Play ${label} video`}
-            className="flex h-full w-full flex-col items-center justify-center gap-2 px-4 text-sm font-medium text-text-primary transition-colors hover:bg-card focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
-          >
-            <span
-              aria-hidden="true"
-              className="flex h-12 w-12 items-center justify-center rounded-full bg-accent text-lg text-white"
-            >
-              {"\u25B6"}
-            </span>
-            <span>Play {label} video</span>
-          </button>
-        )}
+    <div className="w-full max-w-xl rounded-lg border border-border bg-secondary p-3">
+      <p className="mb-2 text-sm font-medium text-text-primary">{label} video</p>
+      <button
+        ref={playRef}
+        type="button"
+        onClick={play}
+        aria-label={`Play ${label} video`}
+        className="flex aspect-video w-full flex-col items-center justify-center gap-2 rounded-md border border-border bg-card px-4 text-sm font-medium text-text-primary transition-colors hover:bg-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+      >
+        <span
+          aria-hidden="true"
+          className="flex h-12 w-12 items-center justify-center rounded-full bg-accent text-lg text-white"
+        >
+          {"\u25B6"}
+        </span>
+        <span>Play {label} video</span>
+      </button>
+      <div className="mt-2">
+        <OpenOriginalLink href={href} />
       </div>
-      <OpenOriginalLink href={href} />
-    </>
+      {isActive && (
+        <VideoDialog label={label} src={embedSrc(video)} href={href} onClose={close} />
+      )}
+    </div>
   );
 }
