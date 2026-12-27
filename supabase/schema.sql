@@ -3918,3 +3918,64 @@ grant execute on function public.my_group_invite_cards() to authenticated;
 revoke insert, update on public.profiles from authenticated;
 grant insert (id, display_name, avatar_url, bio, updated_at) on public.profiles to authenticated;
 grant update (id, display_name, avatar_url, bio, updated_at) on public.profiles to authenticated;
+
+-- ============================================================
+-- Video play tracking (FEAT-V1). Incremental, idempotent.
+-- Apply after the sections above. Re-running this block changes nothing.
+-- Plays are stored in AidPal's own database. user_id is set only for a signed-in viewer.
+-- ============================================================
+create table if not exists public.video_plays (
+  id         uuid primary key default gen_random_uuid(),
+  provider   text not null check (provider in ('youtube','vimeo')),
+  video_id   text not null,
+  post_id    uuid null references public.posts(id) on delete cascade,
+  comment_id uuid null references public.comments(id) on delete cascade,
+  user_id    uuid null references public.profiles(id) on delete set null,
+  created_at timestamptz not null default now()
+);
+alter table public.video_plays enable row level security;
+revoke all on public.video_plays from public, anon, authenticated;
+grant insert, select on public.video_plays to authenticated;
+-- Signed-in users may insert only rows with their own user id, or with no user id.
+drop policy if exists video_plays_insert on public.video_plays;
+create policy video_plays_insert on public.video_plays
+  for insert to authenticated
+  with check (user_id is null or user_id = auth.uid());
+-- Only platform admins can read individual rows. No update or delete policy exists, so both are denied.
+drop policy if exists video_plays_admin_select on public.video_plays;
+create policy video_plays_admin_select on public.video_plays
+  for select to authenticated
+  using (public.is_platform_admin());
+-- record_video_play: stores one play. Checks the provider and the id format, and that the caller
+-- can read the post or comment. user_id is auth.uid(), so anonymous plays have a null user_id.
+-- Security definer, because anonymous callers have no insert policy.
+create or replace function public.record_video_play(_provider text, _video_id text, _post_id uuid, _comment_id uuid)
+returns void
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  if _provider is null or _provider not in ('youtube','vimeo') then
+    raise exception 'invalid provider' using errcode = '22023';
+  end if;
+  if _video_id is null
+     or (_provider = 'youtube' and _video_id !~ '^[A-Za-z0-9_-]{11}$')
+     or (_provider = 'vimeo' and _video_id !~ '^[0-9]{1,20}$') then
+    raise exception 'invalid video id' using errcode = '22023';
+  end if;
+  if _post_id is null and _comment_id is null then
+    raise exception 'post or comment required' using errcode = '22023';
+  end if;
+  if _post_id is not null and not public.can_read_post(_post_id) then
+    raise exception 'not allowed' using errcode = '42501';
+  end if;
+  if _comment_id is not null and not public.can_read_comment(_comment_id) then
+    raise exception 'not allowed' using errcode = '42501';
+  end if;
+  insert into public.video_plays (provider, video_id, post_id, comment_id, user_id)
+  values (_provider, _video_id, _post_id, _comment_id, auth.uid());
+end;
+$$;
+revoke execute on function public.record_video_play(text, text, uuid, uuid) from public;
+grant execute on function public.record_video_play(text, text, uuid, uuid) to anon, authenticated;
