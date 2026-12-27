@@ -3,6 +3,7 @@ import { isSupabaseConfigured } from "@/lib/supabase/config";
 import { createClient } from "@/lib/supabase/server";
 import SupabaseNotConfigured from "@/components/SupabaseNotConfigured";
 import type { Profile } from "@/types/db";
+import { PROFILE_PAGE_SELECT } from "@/lib/privacy-settings";
 import ProfileEditForm from "./ProfileEditForm";
 import ChooseHandleForm from "../ChooseHandleForm";
 
@@ -29,7 +30,7 @@ export default async function ProfileEditPage({
 
   const { data: profile } = await supabase
     .from("profiles")
-    .select("*")
+    .select(PROFILE_PAGE_SELECT)
     .eq("id", user.id)
     .single<Profile>();
 

@@ -4,6 +4,7 @@ import { createClient } from "@/lib/supabase/server";
 import SupabaseNotConfigured from "@/components/SupabaseNotConfigured";
 import Link from "next/link";
 import type { Profile } from "@/types/db";
+import { PROFILE_PAGE_SELECT } from "@/lib/privacy-settings";
 import ChooseHandleForm from "./ChooseHandleForm";
 
 export default async function ProfilePage() {
@@ -24,7 +25,7 @@ export default async function ProfilePage() {
 
   const { data: profile } = await supabase
     .from("profiles")
-    .select("*")
+    .select(PROFILE_PAGE_SELECT)
     .eq("id", user.id)
     .single<Profile>();
 
