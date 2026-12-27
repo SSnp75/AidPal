@@ -88,6 +88,7 @@ export default async function SavedPage() {
               {post.body && (
                 <PostBody
                   text={post.body}
+                  postId={post.id}
                   className="whitespace-pre-wrap text-text-primary leading-relaxed"
                 />
               )}

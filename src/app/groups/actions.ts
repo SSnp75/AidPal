@@ -28,6 +28,7 @@ import {
 import { isReactionType, isModerationStatus } from "@/lib/validation";
 import { buildMediaKey } from "@/lib/storage-path";
 import { formatSuspendedUntil } from "@/lib/suspension";
+import { isValidVideoId, isVideoProvider } from "@/lib/video-embed";
 import { RECOMMENDED_NOTICE } from "@/lib/invites";
 import type { ActionResult } from "@/app/auth/actions";
 import type { ReactionType, ActivityVerb, ModerationStatus } from "@/types/db";
@@ -504,6 +505,35 @@ export async function recordPostViews(postIds: string[]): Promise<void> {
     .from("post_views")
     .upsert(rows, { onConflict: "post_id,user_id", ignoreDuplicates: true });
   if (error) console.error("[recordPostViews]", error.message);
+}
+
+/**
+ * Records one play of an embedded YouTube or Vimeo video. The client calls this
+ * once per click on the embed's play control. The record_video_play RPC checks
+ * the id format and that the caller can read the post or comment. Anonymous
+ * viewers are recorded with no user id. Playback does not wait for this call,
+ * and errors are logged only.
+ */
+export async function recordVideoPlay(input: {
+  provider: string;
+  videoId: string;
+  postId: string | null;
+  commentId: string | null;
+}): Promise<void> {
+  if (!isSupabaseConfigured()) return;
+  if (!isVideoProvider(input.provider)) return;
+  if (!isValidVideoId(input.provider, input.videoId)) return;
+  const postId = input.postId && isUUID(input.postId) ? input.postId : null;
+  const commentId = input.commentId && isUUID(input.commentId) ? input.commentId : null;
+  if (!postId && !commentId) return;
+  const supabase = await createClient();
+  const { error } = await supabase.rpc("record_video_play", {
+    _provider: input.provider,
+    _video_id: input.videoId,
+    _post_id: postId,
+    _comment_id: commentId,
+  });
+  if (error) console.error("[recordVideoPlay]", error.message);
 }
 
 export async function createPost(

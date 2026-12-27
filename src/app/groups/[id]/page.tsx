@@ -13,6 +13,7 @@ import JoinButton from "@/components/JoinButton";
 import RocketJoinButton from "@/components/RocketJoinButton";
 import LeaveGroupButton from "@/components/LeaveGroupButton";
 import PostBody from "@/components/PostBody";
+import VideoEmbeds from "@/components/VideoEmbeds";
 import ReportButton from "@/components/ReportButton";
 import MyEventsPanel from "@/components/MyEventsPanel";
 import PostCard from "@/components/dashboard/PostCard";
@@ -650,6 +651,7 @@ export default async function GroupDetailPage({
                                   />
                                 )}
                                 {user && <ReportButton targetType="comment" targetId={c.id} />}
+                                <VideoEmbeds text={c.body} commentId={c.id} />
                               </li>
                             );
                           })}

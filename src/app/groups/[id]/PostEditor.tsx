@@ -79,6 +79,7 @@ export default function PostEditor({
     <div className="mb-1.5">
       <PostBody
         text={body}
+        postId={postId}
         className="text-[15px] text-text-primary whitespace-pre-wrap leading-snug"
       />
       <span className="mt-0.5 flex items-center gap-2 text-[11px] text-text-secondary">

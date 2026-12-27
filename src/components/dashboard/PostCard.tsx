@@ -47,6 +47,7 @@ export default function PostCard({
       {post.body && (
         <PostBody
           text={post.body}
+          postId={post.isReal ? post.id : undefined}
           className="mt-1 whitespace-pre-wrap text-[15px] text-text-primary leading-snug"
         />
       )}
