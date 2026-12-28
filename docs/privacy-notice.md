@@ -1,37 +1,63 @@
-# AidPal privacy notice (draft for owner review)
+# AidPal Privacy Notice
 
-This draft describes how AidPal handles location and interests. Review it before you publish it.
+Last updated: [date]
 
-## Your location
+Who we are. AidPal is a community site for groups, events, and volunteering. Privacy contact: siddhartha75@hotmail.com.
 
-- Location is optional and opt-in. AidPal shows a consent step before you add one, and nothing is stored until you confirm.
-- You choose a country and, if you want, a city. AidPal stores only the country and city.
-- AidPal does not store exact coordinates. AidPal does not read your device's location.
-- Only you can see your location. Other users never see it.
-- AidPal uses your location only to show events and groups near you.
+## What we collect
 
-## Your interests
+- Account details: your email address, display name, and optional handle, photo, and bio.
+- Content you post: posts, photos and videos, comments, reactions, bookmarks, messages, event and group details, and invitations.
+- Location (optional): your country and city only. We never store exact coordinates. You choose whether to share, after a consent step. We use it only to show nearby events and groups.
+- Interests (optional): topics you choose yourself from the group categories. We do not infer interests from what you click or read.
+- Activity: whether you viewed a post, and when you played a video embedded on AidPal.
+- Reports: the reason and details you give when you report content.
+- Technical data: server records such as IP address and browser type, kept by our hosting providers.
 
-- Interests are topics you pick yourself from the list of 12 group categories.
-- AidPal does not infer your interests from your activity, clicks, or reads.
-- Only you can see your interests. Other users never see them.
+## Who can see your location and interests
 
-## Who can see what
+Only you. Other users never see them. They only see results shown to them, such as events near them.
 
-- Only you can read your own location and interests.
-- Other users see only the events and groups shown to them. They never see your location or interests fields.
+## Control
 
-## Changing or removing your data
-
-- You can change or remove your location and interests at any time on your profile page.
-- If you delete your account, AidPal deletes your location and interests with it.
+You can change or remove your location and interests at any time from your profile. Deleting your account removes them.
 
 ## Video plays
 
-- When you play an embedded video, AidPal stores a record in its own database. The record holds the video provider, the video id, the post or comment the video appeared in, and the time.
-- AidPal stores your user id on the record only when you are signed in.
-- Only platform admins can read individual records.
+When you play a YouTube or Vimeo video on AidPal, we record the play in AidPal's database. We store your user ID only when you're signed in. YouTube and Vimeo load only when you click play. Once a video loads, YouTube or Vimeo may set their own cookies under their own privacy policies.
 
-## Contact
+## Cookies
 
-Questions about this notice: siddhartha75@hotmail.com
+We use sign-in cookies to keep you logged in. We do not use advertising or tracking cookies.
+
+## Why we use your data
+
+To run the site, keep it secure, moderate content, send invitations, and show nearby events and groups.
+
+## Where data is stored
+
+Our database is hosted in Canada (Supabase, region ca-central-1). The site is served by Cloudflare, which may route requests through other countries.
+
+## Who we share with
+
+Our hosting and database providers (Cloudflare and Supabase), and YouTube or Vimeo when you play one of their videos. We do not sell your data or share it for advertising.
+
+## How long we keep it
+
+While your account is active. When you delete your account, we delete your profile, your location, your interests, and your personal details. Posts and comments you wrote may be removed or anonymised at the same time. Invitations that don't match an account are deleted after 14 days.
+
+## Your rights
+
+You can view and download your data, correct it, delete your account, and withdraw consent where we rely on it. To use these rights, email siddhartha75@hotmail.com. We will reply within 30 days.
+
+## Complaints
+
+If you are not satisfied, you can complain to the privacy regulator in your country. In Canada, that is the Office of the Privacy Commissioner of Canada.
+
+## Children
+
+AidPal is not intended for children under 13. We do not knowingly collect their data.
+
+## Changes
+
+We will post any changes on this page and update the date above.
