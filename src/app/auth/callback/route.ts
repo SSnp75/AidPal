@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { createServerClient } from "@supabase/ssr";
 import { getSupabaseConfig } from "@/lib/supabase/config";
 import { claimSignUpHandle } from "@/lib/handle";
+import { recoveryRedirectPath } from "@/lib/auth-recovery";
 import type { EmailOtpType } from "@supabase/supabase-js";
 
 export async function GET(request: NextRequest) {
@@ -15,7 +16,7 @@ export async function GET(request: NextRequest) {
   }
 
   // Build a Supabase client that can write cookies on this response.
-  const redirectUrl = new URL("/auth/verified", request.url);
+  const redirectUrl = new URL(recoveryRedirectPath(type), request.url);
   const response = NextResponse.redirect(redirectUrl);
 
   const supabase = createServerClient(config.url, config.anonKey, {
@@ -36,6 +37,13 @@ export async function GET(request: NextRequest) {
   if (error) {
     console.error("[auth/callback]", error.message);
     return NextResponse.redirect(new URL("/login?error=auth", request.url));
+  }
+
+  // A recovery session only sets a new password. Return the response that already
+  // points at /reset-password and carries the session cookies, skipping the profile
+  // upsert and handle claim.
+  if (recoveryRedirectPath(type) === "/reset-password") {
+    return response;
   }
 
   // Ensure a profile row exists for this user.

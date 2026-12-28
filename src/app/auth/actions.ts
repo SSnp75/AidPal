@@ -12,6 +12,7 @@ import {
   safeNextPath,
 } from "@/lib/validation";
 import { ensureProfile } from "@/app/profile/actions";
+import { RESET_REQUEST_NOTICE } from "@/lib/auth-recovery";
 
 export type ActionResult =
   | { ok: true; notice?: string }
@@ -128,6 +129,65 @@ export async function signOut(): Promise<ActionResult> {
   const supabase = await createClient();
   await supabase.auth.signOut();
   redirect("/");
+}
+
+export async function requestPasswordReset(
+  _prev: ActionResult | null,
+  formData: FormData
+): Promise<ActionResult> {
+  if (!isSupabaseConfigured()) {
+    return { ok: false, error: "Supabase is not configured. See README.md." };
+  }
+
+  const rawEmail = formData.get("email");
+  const emailResult = validateEmail(rawEmail);
+  if (!emailResult.ok) return { ok: false, error: emailResult.error };
+
+  const email = (rawEmail as string).trim().toLowerCase();
+  const supabase = await createClient();
+  const { error } = await supabase.auth.resetPasswordForEmail(email, {
+    redirectTo: `${getOrigin()}/auth/callback`,
+  });
+  // Same notice whether or not the account exists, so errors are logged only.
+  if (error) console.error("[requestPasswordReset]", error.message);
+  return { ok: true, notice: RESET_REQUEST_NOTICE };
+}
+
+export async function updatePassword(
+  _prev: ActionResult | null,
+  formData: FormData
+): Promise<ActionResult> {
+  if (!isSupabaseConfigured()) {
+    return { ok: false, error: "Supabase is not configured. See README.md." };
+  }
+
+  const rawPassword = formData.get("password");
+  const rawConfirm = formData.get("confirmPassword");
+  const passResult = validatePassword(rawPassword);
+  if (!passResult.ok) return { ok: false, error: passResult.error };
+  if (rawPassword !== rawConfirm) {
+    return { ok: false, error: "Passwords do not match." };
+  }
+
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) {
+    return {
+      ok: false,
+      error: "This reset link has expired or was already used. Request a new one.",
+    };
+  }
+
+  const { error } = await supabase.auth.updateUser({
+    password: rawPassword as string,
+  });
+  if (error) {
+    console.error("[updatePassword]", error.message);
+    return { ok: false, error: "Could not update your password. Try again." };
+  }
+  redirect("/profile");
 }
 
 function getOrigin(): string {

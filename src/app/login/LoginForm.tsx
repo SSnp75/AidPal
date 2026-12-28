@@ -65,6 +65,11 @@ export default function LoginForm({
             required
             className="w-full rounded border border-gray-700 bg-gray-900 px-3 py-2 text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-500"
           />
+          <p className="mt-1 text-right text-sm">
+            <Link href="/forgot-password" className="text-teal-400 hover:underline">
+              Forgot password?
+            </Link>
+          </p>
         </div>
 
         <button
