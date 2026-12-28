@@ -50,6 +50,8 @@ While your account is active. When you delete your account, we delete your profi
 
 You can view and download your data, correct it, delete your account, and withdraw consent where we rely on it. To use these rights, email siddhartha75@hotmail.com. We will reply within 30 days.
 
+## Download and delete your data
+Signed-in users can download their data as a JSON file, and delete their account, from Settings at /settings. Deleting your account removes your profile, posts, comments, reactions, group memberships, messages, and uploaded files. Groups you own are deleted with your account.
 ## Complaints
 
 If you are not satisfied, you can complain to the privacy regulator in your country. In Canada, that is the Office of the Privacy Commissioner of Canada.

@@ -1,0 +1,142 @@
+"use server";
+
+import { redirect } from "next/navigation";
+import { revalidatePath } from "next/cache";
+import { isSupabaseConfigured } from "@/lib/supabase/config";
+import { createClient } from "@/lib/supabase/server";
+import { validateDisplayName, validateEmail } from "@/lib/validation";
+import { isDeleteConfirmation } from "@/lib/account";
+import type { ActionResult } from "@/app/auth/actions";
+
+const NOT_CONFIGURED = "Supabase is not configured. See README.md.";
+
+export async function updateDisplayName(
+  _prev: ActionResult | null,
+  formData: FormData
+): Promise<ActionResult> {
+  if (!isSupabaseConfigured()) {
+    return { ok: false, error: NOT_CONFIGURED };
+  }
+
+  const raw = formData.get("displayName");
+  const result = validateDisplayName(raw);
+  if (!result.ok) {
+    return { ok: false, error: result.error };
+  }
+  const display_name = (raw as string).trim();
+
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) {
+    return { ok: false, error: "Sign in to change your settings." };
+  }
+
+  // Updates only display_name. upsertProfile would also write bio and avatar.
+  const { error } = await supabase
+    .from("profiles")
+    .update({ display_name })
+    .eq("id", user.id);
+  if (error) {
+    console.error("[updateDisplayName]", error.message);
+    return {
+      ok: false,
+      error:
+        error.code === "42501"
+          ? "Sign in again to change your display name."
+          : "Could not save your display name. Try again.",
+    };
+  }
+
+  revalidatePath("/", "layout");
+  return { ok: true, notice: "Display name updated." };
+}
+
+export async function updateEmail(
+  _prev: ActionResult | null,
+  formData: FormData
+): Promise<ActionResult> {
+  if (!isSupabaseConfigured()) {
+    return { ok: false, error: NOT_CONFIGURED };
+  }
+
+  const raw = formData.get("email");
+  const result = validateEmail(raw);
+  if (!result.ok) {
+    return { ok: false, error: result.error };
+  }
+  const email = (raw as string).trim().toLowerCase();
+
+  const supabase = await createClient();
+  const { error } = await supabase.auth.updateUser({ email });
+  if (error) {
+    console.error("[updateEmail]", error.message);
+    return { ok: false, error: "Could not change your email. Try again." };
+  }
+
+  return {
+    ok: true,
+    notice:
+      "We sent a confirmation link to the new address. The change takes effect after you confirm it.",
+  };
+}
+
+export async function deleteMyAccount(
+  _prev: ActionResult | null,
+  formData: FormData
+): Promise<ActionResult> {
+  if (!isSupabaseConfigured()) {
+    return { ok: false, error: NOT_CONFIGURED };
+  }
+  if (!isDeleteConfirmation(formData.get("confirm"))) {
+    return { ok: false, error: "Type DELETE to confirm." };
+  }
+
+  const supabase = await createClient();
+
+  const { data: files, error: listError } = await supabase.rpc("my_storage_paths");
+  if (listError) {
+    console.error("[deleteMyAccount] list files", listError.message);
+    return {
+      ok: false,
+      error:
+        listError.code === "42501"
+          ? "Sign in again to delete your account."
+          : "Could not remove your uploaded files. Your account was not deleted. Try again.",
+    };
+  }
+
+  // Storage files go first. If a removal fails, the account and its rows stay as they were.
+  const pathsByBucket = new Map<string, string[]>();
+  for (const row of (files ?? []) as { bucket: string; path: string }[]) {
+    const paths = pathsByBucket.get(row.bucket) ?? [];
+    paths.push(row.path);
+    pathsByBucket.set(row.bucket, paths);
+  }
+  for (const [bucket, paths] of pathsByBucket) {
+    const { error } = await supabase.storage.from(bucket).remove(paths);
+    if (error) {
+      console.error("[deleteMyAccount] remove files", bucket, error.message);
+      return {
+        ok: false,
+        error: "Could not remove your uploaded files. Your account was not deleted. Try again.",
+      };
+    }
+  }
+
+  const { error } = await supabase.rpc("delete_my_account");
+  if (error) {
+    console.error("[deleteMyAccount]", error.message);
+    return {
+      ok: false,
+      error:
+        error.code === "42501"
+          ? "Sign in again to delete your account."
+          : "Could not delete your account. Try again.",
+    };
+  }
+
+  await supabase.auth.signOut();
+  redirect("/");
+}

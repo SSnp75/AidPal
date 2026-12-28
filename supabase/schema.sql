@@ -4173,3 +4173,124 @@ $$;
 
 revoke execute on function public.events_near_me() from public, anon;
 grant execute on function public.events_near_me() to authenticated;
+
+-- ============================================================
+-- Account data export and deletion (FEAT-001). Incremental, idempotent.
+-- Apply after the sections above. Re-running this block changes nothing.
+-- All three functions act only on auth.uid(). They are security definer, so they bypass RLS,
+-- and every query filters on the caller's id. Each one raises 42501 when the caller is signed out.
+-- ============================================================
+create or replace function public.export_my_data()
+returns jsonb
+language plpgsql
+security definer
+stable
+set search_path = public
+as $$
+declare
+  v_uid   uuid := auth.uid();
+  v_email text;
+begin
+  if v_uid is null then
+    raise exception 'not signed in' using errcode = '42501';
+  end if;
+  select lower(u.email) into v_email from auth.users u where u.id = v_uid;
+  return jsonb_build_object(
+    'profile', (select to_jsonb(pr) from public.profiles pr where pr.id = v_uid),
+    'groups', coalesce((
+      select jsonb_agg(jsonb_build_object(
+               'group_id', gm.group_id, 'name', g.name, 'role', gm.role, 'created_at', gm.created_at)
+             order by gm.created_at)
+        from public.group_members gm
+        join public.groups g on g.id = gm.group_id
+       where gm.user_id = v_uid
+    ), '[]'::jsonb),
+    'posts', coalesce((
+      select jsonb_agg(jsonb_build_object(
+               'id', po.id, 'group_id', po.group_id, 'body', po.body,
+               'status', po.status, 'created_at', po.created_at)
+             order by po.created_at)
+        from public.posts po
+       where po.author_id = v_uid
+    ), '[]'::jsonb),
+    'comments', coalesce((
+      select jsonb_agg(jsonb_build_object(
+               'id', c.id, 'post_id', c.post_id, 'body', c.body,
+               'status', c.status, 'created_at', c.created_at)
+             order by c.created_at)
+        from public.comments c
+       where c.author_id = v_uid
+    ), '[]'::jsonb),
+    'reactions', coalesce((
+      select jsonb_agg(jsonb_build_object(
+               'post_id', r.post_id, 'type', r.type, 'created_at', r.created_at)
+             order by r.created_at)
+        from public.reactions r
+       where r.user_id = v_uid
+    ), '[]'::jsonb),
+    'invitations', coalesce((
+      select jsonb_agg(jsonb_build_object(
+               'id', i.id, 'group_id', i.group_id, 'invited_email', i.invited_email,
+               'invited_by', i.invited_by, 'created_at', i.created_at)
+             order by i.created_at)
+        from public.group_invites i
+       where i.invited_by = v_uid
+          or i.invited_email = v_email
+    ), '[]'::jsonb)
+  );
+end;
+$$;
+
+create or replace function public.my_storage_paths()
+returns table (bucket text, path text)
+language plpgsql
+security definer
+stable
+set search_path = public
+as $$
+begin
+  if auth.uid() is null then
+    raise exception 'not signed in' using errcode = '42501';
+  end if;
+  return query
+    select 'media'::text, m.storage_path
+      from public.media m
+     where m.uploader_id = auth.uid()
+    union all
+    select 'event-covers'::text, e.cover_path
+      from public.events e
+     where e.creator_id = auth.uid()
+       and e.cover_path is not null
+    union all
+    select 'media'::text, substring(e.cover_url from '/storage/v1/object/public/media/(.*)$')
+      from public.events e
+     where e.creator_id = auth.uid()
+       and e.cover_url ~ '/storage/v1/object/public/media/.+$';
+end;
+$$;
+
+create or replace function public.delete_my_account()
+returns boolean
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_uid uuid := auth.uid();
+begin
+  if v_uid is null then
+    raise exception 'not signed in' using errcode = '42501';
+  end if;
+  -- The delete cascades to profiles, and through the existing foreign keys to every row the
+  -- caller owns, including groups the caller owns.
+  delete from auth.users where id = v_uid;
+  return found;
+end;
+$$;
+
+revoke execute on function public.export_my_data() from public, anon;
+grant execute on function public.export_my_data() to authenticated;
+revoke execute on function public.my_storage_paths() from public, anon;
+grant execute on function public.my_storage_paths() to authenticated;
+revoke execute on function public.delete_my_account() from public, anon;
+grant execute on function public.delete_my_account() to authenticated;

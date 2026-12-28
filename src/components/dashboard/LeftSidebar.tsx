@@ -129,6 +129,12 @@ export default function LeftSidebar({
               <span>Settings</span>
             </Link>
           </li>
+          <li>
+            <Link href="/settings" className={linkNavClass}>
+              <SettingsIcon />
+              <span>Account settings</span>
+            </Link>
+          </li>
         </ul>
       </nav>
 
