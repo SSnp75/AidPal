@@ -3979,3 +3979,140 @@ end;
 $$;
 revoke execute on function public.record_video_play(text, text, uuid, uuid) from public;
 grant execute on function public.record_video_play(text, text, uuid, uuid) to anon, authenticated;
+
+-- ============================================================
+-- Private location and interests (FEAT-L1). Incremental, idempotent.
+-- Apply after the sections above. Re-running this block changes nothing.
+-- Location is a country code and a city. Exact coordinates are never stored.
+-- Interests are category slugs the user picked. Only the owner can read or write them,
+-- through get_my_privacy_settings and set_my_privacy_settings (security definer).
+-- ============================================================
+alter table public.profiles add column if not exists location_country text references public.countries(code);
+alter table public.profiles add column if not exists location_city text;
+alter table public.profiles add column if not exists interests text[] not null default '{}';
+
+do $l$
+begin
+  if not exists (select 1 from pg_constraint where conname = 'profiles_location_city_chk') then
+    alter table public.profiles
+      add constraint profiles_location_city_chk
+      check (location_city is null or (location_country is not null and char_length(location_city) between 1 and 100));
+  end if;
+  if not exists (select 1 from pg_constraint where conname = 'profiles_interests_size_chk') then
+    alter table public.profiles
+      add constraint profiles_interests_size_chk
+      check (cardinality(interests) <= 12);
+  end if;
+end
+$l$;
+
+-- Rejects any interest that is null or is not a group_categories slug. This covers every writer,
+-- including the SQL editor and the service role. A CHECK constraint cannot hold a subquery.
+create or replace function public.guard_profile_privacy_settings()
+returns trigger
+language plpgsql
+set search_path = public
+as $$
+begin
+  if exists (
+    select 1
+      from unnest(new.interests) as s
+     where s is null
+        or not exists (select 1 from public.group_categories gc where gc.slug = s)
+  ) then
+    raise exception 'invalid interest' using errcode = '22023';
+  end if;
+  return new;
+end;
+$$;
+
+drop trigger if exists profiles_guard_privacy_settings on public.profiles;
+create trigger profiles_guard_privacy_settings
+  before insert or update of interests on public.profiles
+  for each row execute function public.guard_profile_privacy_settings();
+
+-- Returns the caller's own values only. Scoped to the caller through auth.uid().
+create or replace function public.get_my_privacy_settings()
+returns table (location_country text, location_city text, interests text[])
+language plpgsql
+security definer
+stable
+set search_path = public
+as $$
+begin
+  if auth.uid() is null then
+    raise exception 'not authenticated' using errcode = '42501';
+  end if;
+  return query
+    select p.location_country, p.location_city, p.interests
+      from public.profiles p
+     where p.id = auth.uid();
+end;
+$$;
+
+-- The only app write path for location and interests. Writes the caller's row only.
+create or replace function public.set_my_privacy_settings(_country text, _city text, _interests text[])
+returns void
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_country   text;
+  v_city      text;
+  v_interests text[];
+begin
+  if auth.uid() is null then
+    raise exception 'not authenticated' using errcode = '42501';
+  end if;
+
+  v_country := nullif(btrim(upper(coalesce(_country, ''))), '');
+  if v_country is not null
+     and (v_country !~ '^[A-Z]{2}$'
+          or not exists (select 1 from public.countries c where c.code = v_country)) then
+    raise exception 'invalid country' using errcode = '22023';
+  end if;
+
+  v_city := nullif(btrim(coalesce(_city, '')), '');
+  if v_city is not null and char_length(v_city) > 100 then
+    raise exception 'invalid city' using errcode = '22023';
+  end if;
+  if v_city is not null and v_country is null then
+    raise exception 'city needs country' using errcode = '22023';
+  end if;
+
+  if exists (
+    select 1
+      from unnest(coalesce(_interests, '{}')) as s
+     where s is null
+        or not exists (select 1 from public.group_categories gc where gc.slug = s)
+  ) then
+    raise exception 'invalid interest' using errcode = '22023';
+  end if;
+  v_interests := array(
+    select distinct s from unnest(coalesce(_interests, '{}')) as s order by s
+  );
+
+  update public.profiles p
+     set location_country = v_country,
+         location_city = v_city,
+         interests = v_interests,
+         updated_at = now()
+   where p.id = auth.uid();
+  if not found then
+    raise exception 'profile not found' using errcode = 'P0002';
+  end if;
+end;
+$$;
+
+revoke execute on function public.get_my_privacy_settings() from public, anon;
+grant execute on function public.get_my_privacy_settings() to authenticated;
+revoke execute on function public.set_my_privacy_settings(text, text, text[]) from public, anon;
+grant execute on function public.set_my_privacy_settings(text, text, text[]) to authenticated;
+
+-- Column privileges. anon and authenticated may read only the eight columns below. The new
+-- columns (location_country, location_city, interests) have no grant for anon or authenticated,
+-- so they are neither readable nor writable there. The privacy RPCs are the only path.
+-- profiles_select (row policy) is unchanged.
+revoke select on public.profiles from anon, authenticated;
+grant select (id, display_name, avatar_url, bio, is_admin, created_at, updated_at, handle) on public.profiles to anon, authenticated;
