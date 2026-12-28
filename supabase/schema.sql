@@ -4143,17 +4143,23 @@ as $$
            null::timestamptz as starts_at, g.city as g_city, g.country_code as g_country
       from public.groups g
       cross join me
-     where me.country is not null
-       and g.country_code = me.country
+     where (
+             (me.country is not null and g.country_code = me.country)
+          or (g.country_code is null and me.city is not null
+              and lower(btrim(g.city)) = lower(btrim(me.city)))
+           )
        and public.can_read_group(g.id)
     union all
     select 'event'::text, e.id, e.title, e.group_id, e.starts_at, g.city, g.country_code
       from public.events e
       join public.groups g on g.id = e.group_id
       cross join me
-     where me.country is not null
-       and e.scope = 'group'
-       and g.country_code = me.country
+     where e.scope = 'group'
+       and (
+             (me.country is not null and g.country_code = me.country)
+          or (g.country_code is null and me.city is not null
+              and lower(btrim(g.city)) = lower(btrim(me.city)))
+           )
        and public.can_read_event(e.id)
   )
   select f.item_type, f.item_id, f.title, f.group_id, f.starts_at,

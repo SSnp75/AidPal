@@ -133,6 +133,12 @@ describe("nearby events block (FEAT-L2)", () => {
     expect(body).toContain("e.scope = 'group'");
   });
 
+  it("matches a city only for groups with a null country, in both branches", () => {
+    const body = lastDefinition("events_near_me");
+    const cityOnly = /\(g\.country_code is null and me\.city is not null\s+and lower\(btrim\(g\.city\)\) = lower\(btrim\(me\.city\)\)\)/g;
+    expect(body.match(cityOnly)?.length).toBe(2);
+    expect(body).toContain("(me.country is not null and g.country_code = me.country)");
+  });
   it("grants events_near_me to authenticated and revokes it from anon", () => {
     expect(sql).toContain("revoke execute on function public.events_near_me() from public, anon;");
     expect(sql).toContain("grant execute on function public.events_near_me() to authenticated;");
