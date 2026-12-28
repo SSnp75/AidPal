@@ -146,7 +146,9 @@ export async function upsertProfile(
     return { ok: false, error: "Could not save profile. Try again." };
   }
 
-  redirect("/profile");
+  revalidatePath("/profile");
+  revalidatePath("/profile/edit");
+  return { ok: true };
 }
 
 function privacySaveError(code: string | undefined): string {
