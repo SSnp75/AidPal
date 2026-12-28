@@ -8,6 +8,7 @@ import {
   MessagesIcon,
   GroupsIcon,
   EventsIcon,
+  SearchNavIcon,
   FriendOfIcon,
   PhotosIcon,
   BookmarkNavIcon,
@@ -101,6 +102,12 @@ export default function LeftSidebar({
           </li>
           <li>
             <NavLink href="/events" icon={<EventsIcon />} label="Events" />
+          </li>
+          <li>
+            <Link href="/search" className={linkNavClass}>
+              <SearchNavIcon />
+              <span>Search</span>
+            </Link>
           </li>
           <li>
             <NavLink href="/friend-of" icon={<FriendOfIcon />} label="Friend of" />
