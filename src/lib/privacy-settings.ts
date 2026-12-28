@@ -1,3 +1,4 @@
+import type { SupabaseClient } from "@supabase/supabase-js";
 import {
   GROUP_CATEGORY_SLUGS,
   isGroupCategorySlug,
@@ -106,4 +107,77 @@ export function validatePrivacySettings({
       interests: unique,
     },
   };
+}
+
+/** Lowercases and strips accents, so "Åland" and "aland" compare equal. */
+export function normalizeForMatch(raw: string): string {
+  return raw.normalize("NFD").replace(/\p{M}+/gu, "").toLocaleLowerCase("en").trim();
+}
+
+/** Countries whose name starts with the typed letters. Accents and case are ignored. */
+export function matchCountries(countries: Country[], query: string, limit = 8): Country[] {
+  const q = normalizeForMatch(query);
+  if (q === "") return [];
+  return countries.filter((c) => normalizeForMatch(c.name).startsWith(q)).slice(0, limit);
+}
+
+/** The country whose name equals the typed text, ignoring accents and case. */
+export function findCountryByName(countries: Country[], name: string): Country | undefined {
+  const n = normalizeForMatch(name);
+  if (n === "") return undefined;
+  return countries.find((c) => normalizeForMatch(c.name) === n);
+}
+
+export const CITY_SUGGESTION_LIMIT = 8;
+const CITY_QUERY_MAX = 100;
+
+/**
+ * City names for the location form. Two sources only: the city on public groups,
+ * and the seeded friend_of_places cities. Profile tables are never read, because
+ * profile locations are private. Matches names that start with the typed text.
+ */
+export async function suggestCityNames(
+  supabase: SupabaseClient,
+  { countryCode, query }: { countryCode: string | null; query: string }
+): Promise<string[]> {
+  const typed = query.trim().slice(0, CITY_QUERY_MAX);
+  if (typed === "") return [];
+  // Escape LIKE wildcards so the typed text is matched literally.
+  const pattern = `${typed.replace(/[\\%_]/g, "\\$&")}%`;
+
+  let groupQuery = supabase
+    .from("groups")
+    .select("city")
+    .eq("is_private", false)
+    .ilike("city", pattern)
+    .limit(50);
+  let placeQuery = supabase
+    .from("friend_of_places")
+    .select("name")
+    .eq("kind", "city")
+    .ilike("name", pattern)
+    .limit(50);
+  if (countryCode) {
+    groupQuery = groupQuery.eq("country_code", countryCode);
+    placeQuery = placeQuery.eq("country_code", countryCode);
+  }
+
+  const [{ data: groupRows }, { data: placeRows }] = await Promise.all([
+    groupQuery.returns<{ city: string | null }[]>(),
+    placeQuery.returns<{ name: string }[]>(),
+  ]);
+
+  const names = [
+    ...(groupRows ?? []).map((r) => r.city ?? ""),
+    ...(placeRows ?? []).map((r) => r.name),
+  ];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const name of names) {
+    const key = normalizeForMatch(name);
+    if (key === "" || seen.has(key)) continue;
+    seen.add(key);
+    out.push(name.trim());
+  }
+  return out.sort((a, b) => a.localeCompare(b)).slice(0, CITY_SUGGESTION_LIMIT);
 }

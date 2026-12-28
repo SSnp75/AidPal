@@ -1,13 +1,24 @@
 "use client";
 
-import { useActionState, useState } from "react";
+import { useActionState, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import {
   clearLocationInterests,
   saveLocationInterests,
+  suggestCities,
 } from "@/app/profile/actions";
 import type { ActionResult } from "@/app/auth/actions";
-import type { Country, GroupCategory, NearbyItem } from "@/lib/privacy-settings";
+import SuggestInput, { type SuggestOption } from "@/components/SuggestInput";
+import {
+  findCountryByName,
+  matchCountries,
+  type Country,
+  type GroupCategory,
+  type NearbyItem,
+} from "@/lib/privacy-settings";
+
+const COUNTRY_ERROR = "Pick a country from the list.";
+const CITY_SUGGEST_DELAY_MS = 200;
 
 interface Props {
   country: string | null;
@@ -193,6 +204,53 @@ function LocationForm({
   );
   const fieldErrors = state && !state.ok ? state.fieldErrors ?? {} : {};
 
+  // The typed country name decides the code. Picking a suggestion fills in the name.
+  const [countryText, setCountryText] = useState(
+    countries.find((c) => c.code === country)?.name ?? ""
+  );
+  const countryCode = findCountryByName(countries, countryText)?.code ?? "";
+  const countryUnresolved = countryText.trim() !== "" && countryCode === "";
+  const countryInputRef = useRef<HTMLInputElement>(null);
+  const countryOptions: SuggestOption[] = matchCountries(countries, countryText).map((c) => ({
+    key: c.code,
+    label: c.flag ? `${c.flag} ${c.name}` : c.name,
+  }));
+
+  // Blocks submit while the typed country does not match a country in the list.
+  useEffect(() => {
+    countryInputRef.current?.setCustomValidity(countryUnresolved ? COUNTRY_ERROR : "");
+  }, [countryUnresolved]);
+
+  const [cityText, setCityText] = useState(city ?? "");
+  const [cityOptions, setCityOptions] = useState<SuggestOption[]>([]);
+  const cityRequest = useRef(0);
+  const cityTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+
+  useEffect(() => () => clearTimeout(cityTimer.current), []);
+
+  function changeCity(value: string) {
+    setCityText(value);
+    clearTimeout(cityTimer.current);
+    const request = ++cityRequest.current;
+    const typed = value.trim();
+    if (typed === "") {
+      setCityOptions([]);
+      return;
+    }
+    cityTimer.current = setTimeout(async () => {
+      let names: string[] = [];
+      try {
+        names = await suggestCities(countryCode || null, typed);
+      } catch {
+        names = [];
+      }
+      // Drop the answer if the user typed again while the request was in flight.
+      if (request === cityRequest.current) {
+        setCityOptions(names.map((name) => ({ key: name, label: name })));
+      }
+    }, CITY_SUGGEST_DELAY_MS);
+  }
+
   if (state?.ok) {
     return (
       <div className="mt-4 space-y-3">
@@ -212,24 +270,36 @@ function LocationForm({
         <label htmlFor="location-country" className="block text-sm text-text-primary mb-1">
           Country
         </label>
-        <select
+        {/* The code is what the form submits. The visible text is only for typing. */}
+        <input type="hidden" name="country" value={countryCode} />
+        <SuggestInput
           id="location-country"
-          name="country"
-          defaultValue={country ?? ""}
-          aria-describedby={fieldErrors.country ? "location-country-error" : undefined}
+          label="Country"
+          value={countryText}
+          onValueChange={setCountryText}
+          options={countryOptions}
+          onSelect={(option) => {
+            const picked = countries.find((c) => c.code === option.key);
+            setCountryText(picked?.name ?? "");
+          }}
+          inputRef={countryInputRef}
+          describedBy={
+            [
+              "location-country-hint",
+              fieldErrors.country || countryUnresolved ? "location-country-error" : "",
+            ]
+              .filter(Boolean)
+              .join(" ")
+          }
+          invalid={Boolean(fieldErrors.country) || countryUnresolved}
           className="min-h-11 w-full rounded-xl border border-text-secondary bg-secondary px-3 py-2 text-base text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
-        >
-          <option value="">No country</option>
-          {countries.map((c) => (
-            <option key={c.code} value={c.code}>
-              {c.flag ? `${c.flag} ` : ""}
-              {c.name}
-            </option>
-          ))}
-        </select>
-        {fieldErrors.country && (
+        />
+        <p id="location-country-hint" className="mt-1 text-sm text-text-secondary">
+          Type a country name and pick it from the list. Leave empty for no country.
+        </p>
+        {(fieldErrors.country || countryUnresolved) && (
           <p id="location-country-error" className="mt-1 text-sm text-error">
-            {fieldErrors.country}
+            {fieldErrors.country ?? COUNTRY_ERROR}
           </p>
         )}
       </div>
@@ -238,18 +308,27 @@ function LocationForm({
         <label htmlFor="location-city" className="block text-sm text-text-primary mb-1">
           City
         </label>
-        <input
+        <SuggestInput
           id="location-city"
           name="city"
-          type="text"
+          label="City"
+          value={cityText}
+          onValueChange={changeCity}
+          options={cityOptions}
+          onSelect={(option) => {
+            setCityText(option.label);
+            setCityOptions([]);
+          }}
           maxLength={100}
-          autoComplete="address-level2"
-          defaultValue={city ?? ""}
-          aria-describedby={fieldErrors.city ? "location-city-error" : "location-city-hint"}
+          describedBy={
+            fieldErrors.city ? "location-city-error location-city-hint" : "location-city-hint"
+          }
+          invalid={Boolean(fieldErrors.city)}
           className="min-h-11 w-full rounded-xl border border-text-secondary bg-secondary px-3 py-2 text-base text-text-primary placeholder:text-text-secondary/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
         />
         <p id="location-city-hint" className="mt-1 text-sm text-text-secondary">
-          Optional. Needs a country. Up to 100 characters.
+          Optional. Needs a country. Up to 100 characters. Suggestions come from public groups
+          and listed places.
         </p>
         {fieldErrors.city && (
           <p id="location-city-error" className="mt-1 text-sm text-error">

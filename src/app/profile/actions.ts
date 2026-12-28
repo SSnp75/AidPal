@@ -9,11 +9,15 @@ import {
   validateDisplayName,
   validateBio,
   validateAvatarUrl,
+  validateCountryCode,
   validateHandle,
   normalizeHandle,
 } from "@/lib/validation";
 import type { ActionResult } from "@/app/auth/actions";
-import { validatePrivacySettings } from "@/lib/privacy-settings";
+import {
+  suggestCityNames,
+  validatePrivacySettings,
+} from "@/lib/privacy-settings";
 
 /**
  * Idempotent profile creation — called at login-time (signIn / callback).
@@ -201,6 +205,26 @@ export async function saveLocationInterests(
 
   revalidatePath("/profile");
   return { ok: true };
+}
+
+/**
+ * City suggestions for the location form. Returns names only, from public groups and
+ * the seeded places. Returns an empty list when the caller is signed out.
+ */
+export async function suggestCities(country: string | null, query: string): Promise<string[]> {
+  if (!isSupabaseConfigured()) return [];
+  if (typeof query !== "string") return [];
+
+  const countryResult = validateCountryCode(country);
+  if (!countryResult.ok) return [];
+
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) return [];
+
+  return suggestCityNames(supabase, { countryCode: countryResult.value, query });
 }
 
 export async function clearLocationInterests(): Promise<ActionResult> {
