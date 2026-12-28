@@ -18,7 +18,10 @@ function countOf(text: string): number {
   return sql.split(text).length - 1;
 }
 
-describe("private location and interests block (FEAT-L1)", () => {
+// These are SQL text checks. They confirm the schema source has the expected statements. They do
+// not run the functions. Behavior (refused and accepted values) is tested in
+// schema-privacy-behavior.test.ts on PGlite.
+describe("private location and interests block (FEAT-L1), source text", () => {
   it("has the labeled banner", () => {
     expect(sql).toContain("-- Private location and interests (FEAT-L1). Incremental, idempotent.");
   });
@@ -65,7 +68,7 @@ describe("private location and interests block (FEAT-L1)", () => {
     );
   });
 
-  it("set_my_privacy_settings raises every validation error with its code", () => {
+  it("set_my_privacy_settings source contains each validation raise (text check only)", () => {
     const body = lastDefinition("set_my_privacy_settings");
     expect(body).toContain("'42501'");
     expect(body).toContain("'P0002'");
