@@ -4116,3 +4116,54 @@ grant execute on function public.set_my_privacy_settings(text, text, text[]) to 
 -- profiles_select (row policy) is unchanged.
 revoke select on public.profiles from anon, authenticated;
 grant select (id, display_name, avatar_url, bio, is_admin, created_at, updated_at, handle) on public.profiles to anon, authenticated;
+
+-- ============================================================
+-- Nearby events and groups (FEAT-L2). Incremental, idempotent.
+-- Apply after the sections above. Re-running this block changes nothing.
+-- Matches on the caller's country only. Returns group rows and group events, so each row is
+-- a group or event the caller can already read. Never returns a profile row or the caller's
+-- location. Individual and public events have no location, so they are never returned.
+-- This function is security definer, so it bypasses RLS on groups and events. The
+-- can_read_group and can_read_event checks below are therefore required.
+-- ============================================================
+create or replace function public.events_near_me()
+returns table (item_type text, item_id uuid, title text, group_id uuid, starts_at timestamptz, city text, country_code text)
+language sql
+security definer
+stable
+set search_path = public
+as $$
+  with me as (
+    select p.location_country as country, p.location_city as city
+      from public.profiles p
+     where p.id = auth.uid()
+  ),
+  found as (
+    select 'group'::text as item_type, g.id as item_id, g.name as title, g.id as group_id,
+           null::timestamptz as starts_at, g.city as g_city, g.country_code as g_country
+      from public.groups g
+      cross join me
+     where me.country is not null
+       and g.country_code = me.country
+       and public.can_read_group(g.id)
+    union all
+    select 'event'::text, e.id, e.title, e.group_id, e.starts_at, g.city, g.country_code
+      from public.events e
+      join public.groups g on g.id = e.group_id
+      cross join me
+     where me.country is not null
+       and e.scope = 'group'
+       and g.country_code = me.country
+       and public.can_read_event(e.id)
+  )
+  select f.item_type, f.item_id, f.title, f.group_id, f.starts_at,
+         f.g_city as city, f.g_country as country_code
+    from found f
+    cross join me
+   order by (lower(btrim(f.g_city)) = lower(btrim(me.city))) desc nulls last,
+            f.starts_at nulls last, f.title
+   limit 50;
+$$;
+
+revoke execute on function public.events_near_me() from public, anon;
+grant execute on function public.events_near_me() to authenticated;

@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { PROFILE_GRANTED_COLUMNS, PRIVACY_COLUMNS } from "@/lib/privacy-settings";
+import { GROUP_CATEGORY_SLUGS } from "@/lib/validation";
 
 const sql = readFileSync(resolve(process.cwd(), "supabase/schema.sql"), "utf8");
 
@@ -112,5 +113,37 @@ describe("private location and interests block (FEAT-L1)", () => {
 
   it("keeps set_my_handle defined exactly once", () => {
     expect(countOf("create or replace function public.set_my_handle(")).toBe(1);
+  });
+});
+
+describe("nearby events block (FEAT-L2)", () => {
+  it("has the labeled banner", () => {
+    expect(sql).toContain("-- Nearby events and groups (FEAT-L2). Incremental, idempotent.");
+  });
+
+  it("defines events_near_me exactly once", () => {
+    expect(countOf("create or replace function public.events_near_me(")).toBe(1);
+  });
+
+  it("applies the group and event visibility checks and the group scope", () => {
+    const body = lastDefinition("events_near_me");
+    expect(body).toContain("public.can_read_group(g.id)");
+    expect(body).toContain("public.can_read_event(e.id)");
+    expect(body).toContain("auth.uid()");
+    expect(body).toContain("e.scope = 'group'");
+  });
+
+  it("grants events_near_me to authenticated and revokes it from anon", () => {
+    expect(sql).toContain("revoke execute on function public.events_near_me() from public, anon;");
+    expect(sql).toContain("grant execute on function public.events_near_me() to authenticated;");
+  });
+
+  it("seeds exactly the slugs in GROUP_CATEGORY_SLUGS", () => {
+    const seed = sql.slice(
+      sql.indexOf("insert into public.group_categories (slug, label) values"),
+      sql.indexOf("on conflict (slug) do nothing", sql.indexOf("insert into public.group_categories (slug, label) values"))
+    );
+    const slugs = [...seed.matchAll(/\('([a-z-]+)',\s*'[^']*'\)/g)].map((m) => m[1]);
+    expect([...slugs].sort()).toEqual([...GROUP_CATEGORY_SLUGS].sort());
   });
 });
