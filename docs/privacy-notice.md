@@ -4,7 +4,8 @@ This draft describes how AidPal handles location and interests. Review it before
 
 ## Your location
 
-- Location is optional. You choose a country and, if you want, a city.
+- Location is optional and opt-in. AidPal shows a consent step before you add one, and nothing is stored until you confirm.
+- You choose a country and, if you want, a city. AidPal stores only the country and city.
 - AidPal does not store exact coordinates. AidPal does not read your device's location.
 - Only you can see your location. Other users never see it.
 - AidPal uses your location only to show events and groups near you.
