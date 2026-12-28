@@ -64,6 +64,16 @@ This is the **first thin-slice build**: email+password auth, profiles, public/pr
    npm test
    ```
 
+## Rate limits
+
+The database limits how fast each signed-in user can create content. The limits apply to direct database inserts too, and they are enforced in `supabase/schema.sql` (`rate_limit_check`).
+
+- Posts and comments share one limit: 20 per rolling hour.
+- Group invites: 30 per rolling day.
+- Reports: 10 per rolling hour.
+
+When a limit is reached, the app shows "You are doing that too quickly. Try again later." Usage is kept in the `rate_limit_events` table. Old rows are not deleted yet.
+
 ## Deploying
 
 Deploy to Vercel or Cloudflare Pages. Set the two environment variables (`NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_ANON_KEY`) in the host dashboard.

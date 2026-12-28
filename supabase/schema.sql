@@ -4294,3 +4294,91 @@ revoke execute on function public.my_storage_paths() from public, anon;
 grant execute on function public.my_storage_paths() to authenticated;
 revoke execute on function public.delete_my_account() from public, anon;
 grant execute on function public.delete_my_account() to authenticated;
+-- ============================================================
+-- Rate limits (FEAT-002). Incremental, idempotent. Apply after the sections above. Re-running this block changes nothing.
+-- Limits, counted per user over a rolling window:
+--   posts and comments share one bucket: 20 per hour
+--   group invites: 30 per day
+--   reports: 10 per hour
+-- Rows are not counted when auth.uid() is null (SQL editor and service role).
+-- Rows are kept in rate_limit_events and deleted with the profile. No pruning job yet.
+create table if not exists public.rate_limit_events (
+  id         uuid primary key default gen_random_uuid(),
+  actor_id   uuid not null references public.profiles(id) on delete cascade,
+  action     text not null check (action in ('post_or_comment','invite','report')),
+  created_at timestamptz not null default now()
+);
+create index if not exists rate_limit_events_actor_action_idx
+  on public.rate_limit_events (actor_id, action, created_at desc);
+alter table public.rate_limit_events enable row level security;
+
+-- rate_limit_check: counts the caller's events of one action inside the window. At the limit it
+-- raises SQLSTATE 53400. Otherwise it records this event and returns true.
+create or replace function public.rate_limit_check(_action text, _limit integer, _window interval)
+returns boolean
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_uid   uuid := auth.uid();
+  v_count integer;
+begin
+  if v_uid is null then
+    return true;
+  end if;
+  select count(*) into v_count
+    from public.rate_limit_events e
+   where e.actor_id = v_uid
+     and e.action = _action
+     and e.created_at > now() - _window;
+  if v_count >= _limit then
+    raise exception 'rate limit exceeded' using errcode = '53400';
+  end if;
+  insert into public.rate_limit_events (actor_id, action) values (v_uid, _action);
+  return true;
+end;
+$$;
+
+-- guard_rate_limit: BEFORE INSERT trigger function. Maps the table to its bucket.
+create or replace function public.guard_rate_limit()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  if tg_table_name in ('posts', 'comments') then
+    perform public.rate_limit_check('post_or_comment', 20, interval '1 hour');
+  elsif tg_table_name = 'group_invites' then
+    perform public.rate_limit_check('invite', 30, interval '1 day');
+  elsif tg_table_name = 'reports' then
+    perform public.rate_limit_check('report', 10, interval '1 hour');
+  end if;
+  return new;
+end;
+$$;
+
+drop trigger if exists posts_rate_limit on public.posts;
+create trigger posts_rate_limit
+  before insert on public.posts
+  for each row execute function public.guard_rate_limit();
+
+drop trigger if exists comments_rate_limit on public.comments;
+create trigger comments_rate_limit
+  before insert on public.comments
+  for each row execute function public.guard_rate_limit();
+
+drop trigger if exists group_invites_rate_limit on public.group_invites;
+create trigger group_invites_rate_limit
+  before insert on public.group_invites
+  for each row execute function public.guard_rate_limit();
+
+drop trigger if exists reports_rate_limit on public.reports;
+create trigger reports_rate_limit
+  before insert on public.reports
+  for each row execute function public.guard_rate_limit();
+
+-- Both functions are SECURITY DEFINER and run as their owner. No client role needs EXECUTE on them.
+revoke execute on function public.rate_limit_check(text, integer, interval) from public, anon, authenticated;
+revoke execute on function public.guard_rate_limit() from public, anon, authenticated;

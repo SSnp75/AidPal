@@ -30,6 +30,7 @@ import { buildMediaKey } from "@/lib/storage-path";
 import { formatSuspendedUntil } from "@/lib/suspension";
 import { isValidVideoId, isVideoProvider } from "@/lib/video-embed";
 import { RECOMMENDED_NOTICE } from "@/lib/invites";
+import { rateLimitMessage } from "@/lib/rate-limit";
 import type { ActionResult } from "@/app/auth/actions";
 import type { ReactionType, ActivityVerb, ModerationStatus } from "@/types/db";
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -370,6 +371,8 @@ export async function inviteToGroup({
 
   if (error) {
     console.error("[inviteToGroup]", error.message);
+    const limited = rateLimitMessage(error.code);
+    if (limited) return { ok: false, error: limited };
     // Same reply as a new invite for a contributor, so a contributor (who gets no account
     // check) cannot learn which emails already have an invite.
     if (error.code === "23505") {
@@ -636,7 +639,10 @@ export async function createPost(
 
     if (postError) {
       console.error("[createPost] post insert", postError.message);
-      return { ok: false, error: "Could not create post. Try again." };
+      return {
+        ok: false,
+        error: rateLimitMessage(postError.code) ?? "Could not create post. Try again.",
+      };
     }
 
     // Step 2: Upload
@@ -690,7 +696,10 @@ export async function createPost(
 
     if (postError) {
       console.error("[createPost] text post", postError.message);
-      return { ok: false, error: "Could not create post. Try again." };
+      return {
+        ok: false,
+        error: rateLimitMessage(postError.code) ?? "Could not create post. Try again.",
+      };
     }
 
     await logActivity(supabase, user.id, "created_post", {
@@ -805,7 +814,7 @@ export async function addComment(
 
   if (error) {
     console.error("[addComment]", error.message);
-    return { ok: false, error: "You can't comment here." };
+    return { ok: false, error: rateLimitMessage(error.code) ?? "You can't comment here." };
   }
 
   if (post) {

@@ -8,6 +8,7 @@ import {
   isReportTargetType,
   validateReportDetails,
 } from "@/lib/validation";
+import { rateLimitMessage } from "@/lib/rate-limit";
 import type { ActionResult } from "@/app/auth/actions";
 
 export async function reportContent({
@@ -49,6 +50,8 @@ export async function reportContent({
   });
   if (error) {
     console.error("[reportContent]", error.message);
+    const limited = rateLimitMessage(error.code);
+    if (limited) return { ok: false, error: limited };
     if (error.code === "23505") return { ok: false, error: "You already reported this." };
     if (error.code === "42501") return { ok: false, error: "You cannot report this." };
     return { ok: false, error: "Something went wrong. Try again." };
