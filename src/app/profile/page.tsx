@@ -4,8 +4,20 @@ import { createClient } from "@/lib/supabase/server";
 import SupabaseNotConfigured from "@/components/SupabaseNotConfigured";
 import Link from "next/link";
 import type { Profile } from "@/types/db";
-import { PROFILE_PAGE_SELECT } from "@/lib/privacy-settings";
+import {
+  PROFILE_PAGE_SELECT,
+  type Country,
+  type GroupCategory,
+  type NearbyItem,
+} from "@/lib/privacy-settings";
 import ChooseHandleForm from "./ChooseHandleForm";
+import LocationInterestsSection from "./LocationInterestsSection";
+
+type PrivacySettingsRow = {
+  location_country: string | null;
+  location_city: string | null;
+  interests: string[];
+};
 
 export default async function ProfilePage() {
   if (!isSupabaseConfigured()) {
@@ -30,6 +42,23 @@ export default async function ProfilePage() {
     .single<Profile>();
 
   if (!profile) redirect("/profile/edit");
+
+  const { data: privacyRows } = await supabase.rpc("get_my_privacy_settings");
+  const privacy: PrivacySettingsRow =
+    (privacyRows as PrivacySettingsRow[] | null)?.[0] ?? {
+      location_country: null,
+      location_city: null,
+      interests: [],
+    };
+
+  const [{ data: countries }, { data: categories }] = await Promise.all([
+    supabase.from("countries").select("code,name,flag").order("name").returns<Country[]>(),
+    supabase.from("group_categories").select("slug,label").order("label").returns<GroupCategory[]>(),
+  ]);
+
+  const nearby: NearbyItem[] = privacy.location_country
+    ? ((await supabase.rpc("events_near_me")).data as NearbyItem[] | null) ?? []
+    : [];
 
   return (
     <div className="mx-auto w-full max-w-6xl px-4 py-8">
@@ -79,6 +108,16 @@ export default async function ProfilePage() {
             </div>
           </section>
         )}
+        <div className="mt-6">
+          <LocationInterestsSection
+            country={privacy.location_country}
+            city={privacy.location_city}
+            interests={privacy.interests ?? []}
+            countries={countries ?? []}
+            categories={categories ?? []}
+            nearby={nearby}
+          />
+        </div>
       </div>
     </div>
   );

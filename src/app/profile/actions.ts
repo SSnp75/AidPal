@@ -13,6 +13,7 @@ import {
   normalizeHandle,
 } from "@/lib/validation";
 import type { ActionResult } from "@/app/auth/actions";
+import { validatePrivacySettings } from "@/lib/privacy-settings";
 
 /**
  * Idempotent profile creation — called at login-time (signIn / callback).
@@ -146,4 +147,83 @@ export async function upsertProfile(
   }
 
   redirect("/profile");
+}
+
+function privacySaveError(code: string | undefined): string {
+  switch (code) {
+    case "42501":
+      return "Sign in to save your location and interests.";
+    case "P0002":
+      return "Profile not found. Reload and try again.";
+    case "22023":
+      return "Check your country, city, and topics, then try again.";
+    default:
+      return "Could not save. Try again.";
+  }
+}
+
+export async function saveLocationInterests(
+  _prev: ActionResult | null,
+  formData: FormData
+): Promise<ActionResult> {
+  if (!isSupabaseConfigured()) {
+    return { ok: false, error: "Supabase is not configured. See README.md." };
+  }
+
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
+  if (!user) redirect("/login");
+
+  const result = validatePrivacySettings({
+    country: formData.get("country"),
+    city: formData.get("city"),
+    interests: formData.getAll("interests"),
+  });
+  if (!result.ok) {
+    return { ok: false, error: "Please fix the errors below.", fieldErrors: result.fieldErrors };
+  }
+
+  const { error } = await supabase.rpc("set_my_privacy_settings", {
+    _country: result.value.country,
+    _city: result.value.city,
+    _interests: result.value.interests,
+  });
+
+  if (error) {
+    console.error("[saveLocationInterests]", error.message);
+    return { ok: false, error: privacySaveError(error.code) };
+  }
+
+  revalidatePath("/profile");
+  return { ok: true };
+}
+
+export async function clearLocationInterests(): Promise<ActionResult> {
+  if (!isSupabaseConfigured()) {
+    return { ok: false, error: "Supabase is not configured. See README.md." };
+  }
+
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
+  if (!user) redirect("/login");
+
+  const { error } = await supabase.rpc("set_my_privacy_settings", {
+    _country: null,
+    _city: null,
+    _interests: [],
+  });
+
+  if (error) {
+    console.error("[clearLocationInterests]", error.message);
+    return { ok: false, error: privacySaveError(error.code) };
+  }
+
+  revalidatePath("/profile");
+  return { ok: true };
 }

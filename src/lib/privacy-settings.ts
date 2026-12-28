@@ -42,6 +42,12 @@ export type PrivacySettingsResult =
   | { ok: true; value: PrivacySettingsValue }
   | { ok: false; fieldErrors: PrivacySettingsFieldErrors };
 
+/** One row from the countries table. */
+export type Country = { code: string; name: string; flag: string | null };
+
+/** One row from the group_categories table. */
+export type GroupCategory = { slug: string; label: string };
+
 /** One row from events_near_me. Only groups and group events appear here. */
 export type NearbyItem = {
   item_type: "group" | "event";
