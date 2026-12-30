@@ -4384,15 +4384,35 @@ revoke execute on function public.rate_limit_check(text, integer, interval) from
 revoke execute on function public.guard_rate_limit() from public, anon, authenticated;
 
 -- Event cover delete policy (phase-1 gate fix for FEAT-001). Incremental, idempotent. Apply after the sections above. Re-running this block changes nothing.
--- Event creators can delete their event's cover files (account deletion removes them).
+-- Event creators can read and delete their event's cover files (account deletion removes them),
+-- including after they lose read access to a group-scope event. The check runs as definer
+-- because events_select hides such an event from its creator, and a policy subquery would miss it.
+create or replace function public.is_event_creator(_event_id text)
+returns boolean
+language sql
+security definer
+stable
+set search_path = public
+as $$
+  select exists (
+    select 1 from events e
+    where e.id::text = _event_id
+      and e.creator_id = auth.uid()
+  );
+$$;
+revoke execute on function public.is_event_creator(text) from public, anon;
+grant execute on function public.is_event_creator(text) to authenticated;
+drop policy if exists event_covers_owner_select on storage.objects;
+create policy event_covers_owner_select on storage.objects
+  for select to authenticated
+  using (
+    bucket_id = 'event-covers'
+    and public.is_event_creator((storage.foldername(name))[2])
+  );
 drop policy if exists event_covers_delete on storage.objects;
 create policy event_covers_delete on storage.objects
   for delete to authenticated
   using (
     bucket_id = 'event-covers'
-    and exists (
-      select 1 from public.events e
-      where e.id::text = (storage.foldername(name))[2]
-        and e.creator_id = auth.uid()
-    )
+    and public.is_event_creator((storage.foldername(name))[2])
   );
