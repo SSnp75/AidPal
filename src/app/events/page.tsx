@@ -90,7 +90,15 @@ export default async function EventsPage() {
 
   return (
     <div className="mx-auto w-full max-w-6xl px-4 py-8">
-      <h1 className="mb-6 text-2xl font-semibold text-text-primary">Events</h1>
+      <h1 className="mb-2 text-2xl font-semibold text-text-primary">Events</h1>
+      <p className="mb-6">
+        <Link
+          href="/events/map"
+          className="text-sm text-text-secondary underline underline-offset-2 hover:text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+        >
+          View events map
+        </Link>
+      </p>
 
       {user ? (
         <>

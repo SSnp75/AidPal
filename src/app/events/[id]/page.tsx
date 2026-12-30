@@ -10,6 +10,7 @@ import TaskStatusControl from "@/components/TaskStatusControl";
 import ReportButton from "@/components/ReportButton";
 import { addTask, assignTask, deleteTask } from "@/app/events/actions";
 import { resolveEventCovers } from "@/lib/event-cover";
+import EventCoordinatesForm from "@/components/EventCoordinatesForm";
 import type { Event, EventTask, TaskStatus, Profile } from "@/types/db";
 import { formatCountsLine } from "@/lib/organizer-counts";
 
@@ -269,6 +270,19 @@ export default async function EventDetailPage({
           </div>
         )}
       </header>
+
+      {canManage && (
+        <section className="mt-6 rounded-2xl border border-border bg-card p-5">
+          <h2 className="mb-3 text-lg font-semibold text-text-primary">
+            Map location
+          </h2>
+          <EventCoordinatesForm
+            eventId={event.id}
+            initialLatitude={event.latitude}
+            initialLongitude={event.longitude}
+          />
+        </section>
+      )}
 
       {/* Volunteer */}
       <section className="mt-6 rounded-2xl border border-border bg-card p-5">

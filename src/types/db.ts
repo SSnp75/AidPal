@@ -126,6 +126,8 @@ export interface Event {
   ends_at: string | null;
   cover_url: string | null;
   cover_path: string | null;
+  latitude: number | null;
+  longitude: number | null;
   status: ModerationStatus;
   created_at: string;
 }

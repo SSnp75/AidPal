@@ -17,6 +17,7 @@ import {
   validateVolunteerHours,
 } from "@/lib/validation";
 import { buildEventCoverKey } from "@/lib/storage-path";
+import { parseCoordinatePair } from "@/lib/map";
 import { logActivity } from "@/app/groups/actions";
 import type { ActionResult } from "@/app/auth/actions";
 import type { TaskStatus } from "@/types/db";
@@ -303,6 +304,74 @@ export async function updateEvent({
   revalidatePath("/events");
   revalidatePath("/events/" + eventId);
   return { ok: true };
+}
+
+/* ── setEventCoordinates ──
+ * Form action for the optional map location. Both fields blank clears the
+ * location. The set_event_coordinates RPC checks can_manage_event. */
+
+export async function setEventCoordinates(
+  _prev: ActionResult | null,
+  formData: FormData
+): Promise<ActionResult> {
+  if (!isSupabaseConfigured()) {
+    return { ok: false, error: "Supabase is not configured. See README.md." };
+  }
+
+  const rawEventId = formData.get("eventId");
+  if (!isUUID(rawEventId)) {
+    return { ok: false, error: "Not found or not allowed." };
+  }
+  const eventId = rawEventId as string;
+
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) {
+    return { ok: false, error: "Sign in to set a map location." };
+  }
+
+  const rawLatitude = formData.get("latitude");
+  const rawLongitude = formData.get("longitude");
+  const isBlank = (v: FormDataEntryValue | null) =>
+    v === null || (typeof v === "string" && v.trim() === "");
+
+  let latitude: number | null = null;
+  let longitude: number | null = null;
+  if (!(isBlank(rawLatitude) && isBlank(rawLongitude))) {
+    const coordRes = parseCoordinatePair(rawLatitude, rawLongitude);
+    if (!coordRes.ok) return { ok: false, error: coordRes.error };
+    latitude = coordRes.latitude;
+    longitude = coordRes.longitude;
+  }
+
+  const { error } = await supabase.rpc("set_event_coordinates", {
+    _event: eventId,
+    _latitude: latitude,
+    _longitude: longitude,
+  });
+
+  if (error) {
+    console.error("[setEventCoordinates]", error.message);
+    if (error.code === "42501") {
+      return {
+        ok: false,
+        error: "Only the event creator or a group owner can set the location on a map.",
+      };
+    }
+    if (error.code === "P0002") {
+      return { ok: false, error: "That event no longer exists." };
+    }
+    return { ok: false, error: "Could not save the map location. Try again." };
+  }
+
+  revalidatePath("/events/" + eventId);
+  revalidatePath("/events/map");
+  return {
+    ok: true,
+    notice: latitude === null ? "Map location cleared." : "Map location saved.",
+  };
 }
 
 /* ── deleteEvent ── */

@@ -4695,3 +4695,47 @@ end;
 $$;
 revoke execute on function public.event_rsvp_counts(uuid) from public, anon;
 grant execute on function public.event_rsvp_counts(uuid) to authenticated;
+-- Event coordinates for the map (FEAT-010). Incremental, idempotent. Apply after the sections above. Re-running this block changes nothing.
+-- Organizers set optional coordinates through set_event_coordinates. Free-text location is not geocoded.
+alter table public.events add column if not exists latitude numeric(9,6);
+alter table public.events add column if not exists longitude numeric(9,6);
+alter table public.events drop constraint if exists events_coordinates_range;
+alter table public.events add constraint events_coordinates_range check (
+  (latitude is null and longitude is null) or
+  (latitude is not null and longitude is not null
+   and latitude between -90 and 90 and longitude between -180 and 180)
+);
+-- set_event_coordinates: raises 42501 unless the caller can manage the event (creator or group owner),
+-- then stores the pair. Passing nulls clears the location. Raises P0002 if the event is missing.
+create or replace function public.set_event_coordinates(_event uuid, _latitude numeric, _longitude numeric)
+returns boolean
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  if not public.can_manage_event(_event) then
+    raise exception 'not an event manager' using errcode = '42501';
+  end if;
+  update public.events
+     set latitude = _latitude, longitude = _longitude
+   where id = _event;
+  if not found then
+    raise exception 'event not found' using errcode = 'P0002';
+  end if;
+  return true;
+end;
+$$;
+revoke execute on function public.set_event_coordinates(uuid, numeric, numeric) from public, anon;
+grant execute on function public.set_event_coordinates(uuid, numeric, numeric) to authenticated;-- Event read policy split (FEAT-010 fix). Incremental, idempotent. Apply after the sections above. Re-running this block changes nothing.
+-- events_select had an admin OR-branch that called has_open_report. has_open_report is revoked from anon, so
+-- every anonymous read of events raised 42501 instead of returning public rows. The admin branch now lives in
+-- its own policy for authenticated only. Signed-in behaviour is unchanged.
+drop policy if exists events_select on public.events;
+create policy events_select on public.events
+  for select to anon, authenticated
+  using (public.can_read_event(id));
+drop policy if exists events_admin_review_select on public.events;
+create policy events_admin_review_select on public.events
+  for select to authenticated
+  using (public.is_platform_admin() and public.has_open_report('event', id));
