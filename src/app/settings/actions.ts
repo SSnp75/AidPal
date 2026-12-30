@@ -5,6 +5,7 @@ import { revalidatePath } from "next/cache";
 import { isSupabaseConfigured } from "@/lib/supabase/config";
 import { createClient } from "@/lib/supabase/server";
 import { validateDisplayName, validateEmail } from "@/lib/validation";
+import { validateSubscription } from "@/lib/push";
 import { isDeleteConfirmation } from "@/lib/account";
 import type { ActionResult } from "@/app/auth/actions";
 
@@ -165,4 +166,58 @@ export async function deleteMyAccount(
 
   await supabase.auth.signOut();
   redirect("/");
+}
+
+export async function savePushSubscription(raw: unknown): Promise<ActionResult> {
+  if (!isSupabaseConfigured()) {
+    return { ok: false, error: NOT_CONFIGURED };
+  }
+  const result = validateSubscription(raw);
+  if (!result.ok) {
+    return { ok: false, error: result.error };
+  }
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) {
+    return { ok: false, error: "Sign in to change your settings." };
+  }
+  // The table has no update policy, so an existing endpoint is skipped rather than updated.
+  const { error } = await supabase.from("push_subscriptions").upsert(
+    {
+      user_id: user.id,
+      endpoint: result.endpoint,
+      p256dh: result.p256dh,
+      auth_key: result.auth,
+    },
+    { onConflict: "endpoint", ignoreDuplicates: true }
+  );
+  if (error) {
+    console.error("[savePushSubscription]", error.message);
+    return { ok: false, error: "Could not turn on push notifications. Try again." };
+  }
+  return { ok: true, notice: "Push notifications are on." };
+}
+
+export async function removePushSubscription(endpoint: string): Promise<ActionResult> {
+  if (!isSupabaseConfigured()) {
+    return { ok: false, error: NOT_CONFIGURED };
+  }
+  if (typeof endpoint !== "string" || endpoint === "") {
+    return { ok: false, error: "Missing push endpoint." };
+  }
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) {
+    return { ok: false, error: "Sign in to change your settings." };
+  }
+  const { error } = await supabase.from("push_subscriptions").delete().eq("endpoint", endpoint);
+  if (error) {
+    console.error("[removePushSubscription]", error.message);
+    return { ok: false, error: "Could not turn off push notifications. Try again." };
+  }
+  return { ok: true, notice: "Push notifications are off." };
 }

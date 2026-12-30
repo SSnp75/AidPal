@@ -1,4 +1,4 @@
-// aidPAL service worker: installability + offline fallback ONLY.
+// aidPAL service worker: installability, offline fallback, and Web Push display.
 //
 // Deliberately minimal to avoid serving stale builds or stale data:
 // - Only top-level page navigations are intercepted. Everything else
@@ -41,5 +41,31 @@ self.addEventListener("fetch", (event) => {
         (res) => res || Response.error()
       )
     )
+  );
+});
+
+// Web Push (FEAT-011): shows the notification sent by POST /api/notifications/dispatch.
+self.addEventListener("push", (event) => {
+  const data = event.data ? event.data.json() : {};
+  event.waitUntil(
+    self.registration.showNotification(data.title, {
+      body: data.body,
+      data: { url: data.url },
+    })
+  );
+});
+
+// Opens the notification link, or focuses the window that already shows it.
+self.addEventListener("notificationclick", (event) => {
+  event.notification.close();
+  const url = event.notification.data?.url;
+  if (!url) return;
+  const target = new URL(url, self.location.origin).href;
+  event.waitUntil(
+    self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((clients) => {
+      const open = clients.find((client) => client.url === target);
+      if (open) return open.focus();
+      return self.clients.openWindow(target);
+    })
   );
 });

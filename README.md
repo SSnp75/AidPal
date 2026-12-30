@@ -80,6 +80,8 @@ Every notification is written to the `notification_queue` table, even when email
 
 Email is off until both `RESEND_API_KEY` and `EMAIL_FROM` are set. With email off, nothing is sent and the rows stay queued.
 
+Web Push is off until both `VAPID_PUBLIC_KEY` and `VAPID_PRIVATE_KEY` are set. Generate the pair once with `npx web-push generate-vapid-keys`, then set both on the app host. Also set `VAPID_SUBJECT` to a `mailto:` or `https:` address. The service worker and push work only on the production build, not with `npm run dev`. Each user turns push on under Settings. Push rows are sent by the same dispatch route.
+
 Reminders are queued and sent by `POST /api/notifications/dispatch`. The scheduled workflow `.github/workflows/event-reminders.yml` calls it hourly. The route needs the `CRON_SECRET` bearer token. Set up the secret in three places:
 
 1. **App host:** set `CRON_SECRET` to a long random string in the host's environment variables. Also set `NEXT_PUBLIC_SITE_URL` to the public site URL, which the email links use.

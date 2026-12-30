@@ -1,15 +1,17 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { createClient } from "@supabase/supabase-js";
+import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import { sendNotification, setVapidDetails } from "web-push";
 import { isAuthorizedCron } from "@/lib/cron-auth";
 import { getSupabaseConfig } from "@/lib/supabase/config";
 import { createEmailSender } from "@/lib/notifications/email";
 import { renderNotification, type NotificationRow } from "@/lib/notifications/templates";
+import { buildPushPayload, isGoneStatus, isPushEnabled } from "@/lib/push";
 
 const BATCH_SIZE = 50;
 
-type ClaimedRow = NotificationRow & { id: string };
+type ClaimedRow = NotificationRow & { id: string; channel: string; recipient_id: string | null };
 
-// Queues due reminders and sends queued email. Called hourly by .github/workflows/event-reminders.yml
+// Queues due reminders and sends queued email and push. Called hourly by .github/workflows/event-reminders.yml
 // with CRON_SECRET as a bearer token. The database checks that secret against a stored hash, so this
 // route uses only the anon key and never holds a service-role key.
 export async function POST(request: NextRequest) {
@@ -39,13 +41,15 @@ export async function POST(request: NextRequest) {
     RESEND_API_KEY: process.env.RESEND_API_KEY,
     EMAIL_FROM: process.env.EMAIL_FROM,
   });
-  if (!sender) {
+  const pushReady = configurePush();
+  const channels = [...(sender ? ["email"] : []), ...(pushReady ? ["push"] : [])];
+  if (channels.length === 0) {
     return NextResponse.json({ refreshed: true, emailEnabled: false, sent: 0 });
   }
 
   const { data, error: claimError } = await supabase.rpc("claim_notifications", {
     _secret: cronSecret,
-    _channels: ["email"],
+    _channels: channels,
     _limit: BATCH_SIZE,
   });
   if (claimError) {
@@ -59,9 +63,14 @@ export async function POST(request: NextRequest) {
   for (const row of (data ?? []) as ClaimedRow[]) {
     let error: string | null = null;
     try {
-      if (!row.recipient_email) throw new Error("Recipient has no email address.");
-      const { subject, text } = renderNotification(row, siteUrl);
-      await sender.send({ to: row.recipient_email, subject, text });
+      if (row.channel === "push") {
+        error = await sendPushRow(supabase, cronSecret, row, siteUrl);
+      } else {
+        if (!sender) throw new Error("Email is not configured.");
+        if (!row.recipient_email) throw new Error("Recipient has no email address.");
+        const { subject, text } = renderNotification(row, siteUrl);
+        await sender.send({ to: row.recipient_email, subject, text });
+      }
     } catch (e) {
       error = e instanceof Error ? e.message : "Send failed.";
       console.error("[notifications/dispatch] send", row.id, error);
@@ -79,5 +88,64 @@ export async function POST(request: NextRequest) {
     else failed++;
   }
 
-  return NextResponse.json({ refreshed: true, emailEnabled: true, sent, failed });
+  return NextResponse.json({ refreshed: true, emailEnabled: sender !== null, sent, failed });
+}
+
+// Sets the VAPID keys for this request. Returns false when push is off or the keys are rejected,
+// so push rows stay queued instead of failing.
+function configurePush(): boolean {
+  const keys = { VAPID_PUBLIC_KEY: process.env.VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY: process.env.VAPID_PRIVATE_KEY };
+  if (!isPushEnabled(keys)) return false;
+  try {
+    setVapidDetails(
+      process.env.VAPID_SUBJECT ?? "",
+      process.env.VAPID_PUBLIC_KEY ?? "",
+      process.env.VAPID_PRIVATE_KEY ?? ""
+    );
+    return true;
+  } catch (e) {
+    console.error("[notifications/dispatch] vapid", e instanceof Error ? e.message : e);
+    return false;
+  }
+}
+
+// Sends one push row to every subscription of its recipient. The push service reports a gone
+// subscription with 404 or 410, and that subscription is deleted. Returns an error message when a send
+// failed for another reason, otherwise null.
+async function sendPushRow(
+  supabase: SupabaseClient,
+  cronSecret: string,
+  row: ClaimedRow,
+  siteUrl: string
+): Promise<string | null> {
+  if (!row.recipient_id) return "Push row has no recipient.";
+  const { data, error } = await supabase.rpc("push_subscriptions_for_recipient", {
+    _secret: cronSecret,
+    _recipient: row.recipient_id,
+  });
+  if (error) return error.message;
+
+  const payload = buildPushPayload(row, siteUrl);
+  let failure: string | null = null;
+  for (const sub of (data ?? []) as { endpoint: string; p256dh: string; auth_key: string }[]) {
+    try {
+      await sendNotification(
+        { endpoint: sub.endpoint, keys: { p256dh: sub.p256dh, auth: sub.auth_key } },
+        payload
+      );
+    } catch (e) {
+      const statusCode = (e as { statusCode?: number }).statusCode;
+      if (isGoneStatus(statusCode)) {
+        const { error: goneError } = await supabase.rpc("mark_push_gone", {
+          _secret: cronSecret,
+          _endpoint: sub.endpoint,
+        });
+        if (goneError) console.error("[notifications/dispatch] mark gone", goneError.message);
+      } else {
+        failure = e instanceof Error ? e.message : "Push send failed.";
+        console.error("[notifications/dispatch] push", row.id, failure);
+      }
+    }
+  }
+  return failure;
 }

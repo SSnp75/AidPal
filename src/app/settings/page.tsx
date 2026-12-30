@@ -4,6 +4,8 @@ import { isSupabaseConfigured } from "@/lib/supabase/config";
 import { createClient } from "@/lib/supabase/server";
 import SupabaseNotConfigured from "@/components/SupabaseNotConfigured";
 import DisplayNameForm from "./DisplayNameForm";
+import PushToggle from "./PushToggle";
+import { isPushEnabled } from "@/lib/push";
 import EmailForm from "./EmailForm";
 import DeleteAccountForm from "./DeleteAccountForm";
 
@@ -45,6 +47,21 @@ export default async function SettingsPage() {
         </h2>
         <EmailForm />
       </section>
+      {isPushEnabled({
+        VAPID_PUBLIC_KEY: process.env.VAPID_PUBLIC_KEY,
+        VAPID_PRIVATE_KEY: process.env.VAPID_PRIVATE_KEY,
+      }) && (
+        <section aria-labelledby="settings-push" className="space-y-4">
+          <h2 id="settings-push" className="text-lg font-semibold text-text-primary">
+            Push notifications
+          </h2>
+          <p className="text-sm text-text-secondary">
+            Get a notification on this device for replies to your posts, group invites, and event
+            reminders.
+          </p>
+          <PushToggle vapidPublicKey={process.env.VAPID_PUBLIC_KEY ?? ""} />
+        </section>
+      )}
 
       <section aria-labelledby="settings-data" className="space-y-4">
         <h2 id="settings-data" className="text-lg font-semibold text-text-primary">

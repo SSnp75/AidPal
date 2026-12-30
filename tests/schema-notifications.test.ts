@@ -185,7 +185,7 @@ describe("reply notification", () => {
       `insert into public.comments (post_id, author_id, body)
        values ('${POST_ID}', '${USER_B}', 'Nice') returning id`
     );
-    const rows = await queueRows("kind = 'reply'");
+    const rows = await queueRows("kind = 'reply' and channel = 'email'");
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({
       channel: "email",
@@ -205,7 +205,7 @@ describe("reply notification", () => {
     await db.query(
       `insert into public.comments (post_id, author_id, body) values ('${POST_ID}', '${USER_A}', 'Thanks')`
     );
-    expect(await queueRows("kind = 'reply'")).toHaveLength(1);
+    expect(await queueRows("kind = 'reply' and channel = 'email'")).toHaveLength(1);
   });
 });
 
@@ -228,7 +228,7 @@ describe("refresh_notification_queue", () => {
     const result = await asUser("anon", null, "select public.refresh_notification_queue($1) as queued", [CRON_SECRET]);
     expect((result.rows[0] as { queued: number }).queued).toBe(2);
 
-    const rows = await queueRows("kind = 'event_reminder'");
+    const rows = await queueRows("kind = 'event_reminder' and channel = 'email'");
     expect(rows.map((r) => r.recipient_id).sort()).toEqual([USER_B, USER_C].sort());
     for (const row of rows) {
       expect(row).toMatchObject({ channel: "email", status: "queued", payload: { event_id: EVENT_SOON } });
@@ -239,7 +239,7 @@ describe("refresh_notification_queue", () => {
   it("queues nothing on a second run", async () => {
     const result = await asUser("anon", null, "select public.refresh_notification_queue($1) as queued", [CRON_SECRET]);
     expect((result.rows[0] as { queued: number }).queued).toBe(0);
-    expect(await queueRows("kind = 'event_reminder'")).toHaveLength(2);
+    expect(await queueRows("kind = 'event_reminder' and channel = 'email'")).toHaveLength(2);
   });
 });
 

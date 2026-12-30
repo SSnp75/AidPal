@@ -4739,3 +4739,196 @@ drop policy if exists events_admin_review_select on public.events;
 create policy events_admin_review_select on public.events
   for select to authenticated
   using (public.is_platform_admin() and public.has_open_report('event', id));
+-- Web Push subscriptions (FEAT-011). Incremental, idempotent. Apply after the sections above. Re-running this block changes nothing.
+-- A subscription belongs to one account. Its owner can read, add, and delete it. The dispatch route reads and
+-- deletes subscriptions only through the secret-checked functions below. Push rows in notification_queue hold ids only.
+create table if not exists public.push_subscriptions (
+  id         uuid primary key default gen_random_uuid(),
+  user_id    uuid not null references public.profiles(id) on delete cascade,
+  endpoint   text not null unique,
+  p256dh     text not null,
+  auth_key   text not null,
+  created_at timestamptz not null default now()
+);
+create index if not exists push_subscriptions_user_id_idx on public.push_subscriptions (user_id);
+alter table public.push_subscriptions enable row level security;
+revoke all on public.push_subscriptions from public, anon, authenticated;
+grant select, insert, delete on public.push_subscriptions to authenticated;
+drop policy if exists push_subscriptions_select on public.push_subscriptions;
+drop policy if exists push_subscriptions_insert on public.push_subscriptions;
+drop policy if exists push_subscriptions_delete on public.push_subscriptions;
+create policy push_subscriptions_select on public.push_subscriptions
+  for select to authenticated using (user_id = auth.uid());
+create policy push_subscriptions_insert on public.push_subscriptions
+  for insert to authenticated with check (user_id = auth.uid());
+create policy push_subscriptions_delete on public.push_subscriptions
+  for delete to authenticated using (user_id = auth.uid());
+-- notify_on_invite: the email row is unchanged from the FEAT-006 block. A push row is queued only when the
+-- invited email belongs to an account with a profile, because notification_queue.recipient_id references profiles.
+-- group_invites.invited_email is stored lowercase.
+create or replace function public.notify_on_invite()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_recipient uuid;
+begin
+  insert into public.notification_queue (channel, kind, recipient_email, payload, dedupe_key)
+  values (
+    'email',
+    'invite',
+    new.invited_email,
+    jsonb_build_object('group_id', new.group_id, 'invite_id', new.id),
+    'invite:' || new.id || ':email'
+  )
+  on conflict (dedupe_key) do nothing;
+  select u.id into v_recipient
+  from auth.users u
+  join public.profiles p on p.id = u.id
+  where lower(u.email) = new.invited_email;
+  if v_recipient is not null then
+    insert into public.notification_queue (channel, kind, recipient_id, payload, dedupe_key)
+    values (
+      'push',
+      'invite',
+      v_recipient,
+      jsonb_build_object('group_id', new.group_id, 'invite_id', new.id),
+      'invite:' || new.id || ':push'
+    )
+    on conflict (dedupe_key) do nothing;
+  end if;
+  return new;
+end;
+$$;
+-- notify_on_reply: the email row is unchanged from the FEAT-006 block. The post author also gets a push row.
+create or replace function public.notify_on_reply()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_post_author uuid;
+  v_group_id    uuid;
+begin
+  if new.status <> 'active' then
+    return new;
+  end if;
+  select p.author_id, p.group_id into v_post_author, v_group_id
+  from public.posts p
+  where p.id = new.post_id;
+  if v_post_author is null or v_post_author = new.author_id then
+    return new;
+  end if;
+  insert into public.notification_queue (channel, kind, recipient_id, recipient_email, payload, dedupe_key)
+  values (
+    'email',
+    'reply',
+    v_post_author,
+    (select u.email from auth.users u where u.id = v_post_author),
+    jsonb_build_object('group_id', v_group_id, 'post_id', new.post_id, 'comment_id', new.id),
+    'reply:' || new.id || ':' || v_post_author || ':email'
+  )
+  on conflict (dedupe_key) do nothing;
+  insert into public.notification_queue (channel, kind, recipient_id, payload, dedupe_key)
+  values (
+    'push',
+    'reply',
+    v_post_author,
+    jsonb_build_object('group_id', v_group_id, 'post_id', new.post_id, 'comment_id', new.id),
+    'reply:' || new.id || ':' || v_post_author || ':push'
+  )
+  on conflict (dedupe_key) do nothing;
+  return new;
+end;
+$$;
+-- enqueue_due_reminders: the email rows are unchanged from the FEAT-006 block. Each recipient also gets a push row.
+-- Returns the number of email rows inserted. Push rows are queued in the same call but not counted.
+create or replace function public.enqueue_due_reminders(_window interval default interval '24 hours')
+returns integer
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_count integer;
+begin
+  with recipients as (
+    select ei.event_id, ei.user_id from public.event_interests ei
+    union
+    select ev.event_id, ev.user_id from public.event_volunteers ev
+  )
+  insert into public.notification_queue (channel, kind, recipient_id, recipient_email, payload, dedupe_key)
+  select
+    'email',
+    'event_reminder',
+    r.user_id,
+    (select u.email from auth.users u where u.id = r.user_id),
+    jsonb_build_object('event_id', e.id, 'starts_at', e.starts_at),
+    'reminder:' || e.id || ':' || r.user_id || ':email'
+  from recipients r
+  join public.events e on e.id = r.event_id
+  where e.status = 'active'
+    and e.starts_at > now()
+    and e.starts_at <= now() + _window
+    and r.user_id <> e.creator_id
+  on conflict (dedupe_key) do nothing;
+  get diagnostics v_count = row_count;
+  with recipients as (
+    select ei.event_id, ei.user_id from public.event_interests ei
+    union
+    select ev.event_id, ev.user_id from public.event_volunteers ev
+  )
+  insert into public.notification_queue (channel, kind, recipient_id, payload, dedupe_key)
+  select
+    'push',
+    'event_reminder',
+    r.user_id,
+    jsonb_build_object('event_id', e.id, 'starts_at', e.starts_at),
+    'reminder:' || e.id || ':' || r.user_id || ':push'
+  from recipients r
+  join public.events e on e.id = r.event_id
+  where e.status = 'active'
+    and e.starts_at > now()
+    and e.starts_at <= now() + _window
+    and r.user_id <> e.creator_id
+  on conflict (dedupe_key) do nothing;
+  return v_count;
+end;
+$$;
+revoke execute on function public.enqueue_due_reminders(interval) from public, anon, authenticated;
+-- push_subscriptions_for_recipient: checks the dispatch secret, then returns the subscriptions of one recipient.
+create or replace function public.push_subscriptions_for_recipient(_secret text, _recipient uuid)
+returns table (endpoint text, p256dh text, auth_key text)
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  perform public.assert_dispatch_secret(_secret);
+  return query
+    select s.endpoint, s.p256dh, s.auth_key
+    from public.push_subscriptions s
+    where s.user_id = _recipient;
+end;
+$$;
+revoke execute on function public.push_subscriptions_for_recipient(text, uuid) from public;
+grant execute on function public.push_subscriptions_for_recipient(text, uuid) to anon, authenticated;
+-- mark_push_gone: checks the dispatch secret, then deletes the subscription with that endpoint. Returns true.
+create or replace function public.mark_push_gone(_secret text, _endpoint text)
+returns boolean
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  perform public.assert_dispatch_secret(_secret);
+  delete from public.push_subscriptions s
+  where s.endpoint = _endpoint;
+  return true;
+end;
+$$;
+revoke execute on function public.mark_push_gone(text, text) from public;
+grant execute on function public.mark_push_gone(text, text) to anon, authenticated;
