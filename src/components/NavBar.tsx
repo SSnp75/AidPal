@@ -62,6 +62,15 @@ export default async function NavBar() {
             </Link>
           </li>
 
+          <li>
+            <Link
+              href="/privacy"
+              className="inline-flex min-h-[44px] items-center text-text-secondary transition-colors hover:text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2"
+            >
+              Privacy
+            </Link>
+          </li>
+
           {user ? (
             <>
               <li>

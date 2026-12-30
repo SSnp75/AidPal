@@ -194,6 +194,18 @@ export default function MobileNav({
                     </li>
                   );
                 })}
+                <li>
+                  <Link
+                    href="/privacy"
+                    aria-current={isTabActive(pathname, "/privacy") ? "page" : undefined}
+                    onClick={close}
+                    className={`min-h-[44px] ${
+                      isTabActive(pathname, "/privacy") ? activeNavClass : linkNavClass
+                    }`}
+                  >
+                    <span>Privacy</span>
+                  </Link>
+                </li>
               </ul>
             </nav>
 
