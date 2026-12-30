@@ -4416,3 +4416,229 @@ create policy event_covers_delete on storage.objects
     bucket_id = 'event-covers'
     and public.is_event_creator((storage.foldername(name))[2])
   );
+-- ==============================
+-- Notification queue and dispatch (FEAT-006). Incremental, idempotent. Apply after the sections above. Re-running this block changes nothing.
+-- Every notification is queued, even when email is off. The database sends nothing.
+-- POST /api/notifications/dispatch claims queued rows and sends them through the email adapter, which is on only when RESEND_API_KEY and EMAIL_FROM are set.
+-- Rows hold ids and addresses only. No message body is stored.
+-- The dispatch secret is never stored. notification_dispatch_config keeps its SHA-256 hash, and every dispatch function checks the secret against it.
+-- ==============================
+create table if not exists public.notification_queue (
+  id              uuid primary key default gen_random_uuid(),
+  channel         text not null check (channel in ('email','push')),
+  kind            text not null check (kind in ('invite','reply','event_reminder')),
+  recipient_id    uuid references public.profiles(id) on delete cascade,
+  recipient_email text,
+  payload         jsonb not null default '{}'::jsonb,
+  dedupe_key      text not null unique,
+  status          text not null default 'queued' check (status in ('queued','sending','sent','failed')),
+  attempts        integer not null default 0,
+  last_error      text,
+  locked_at       timestamptz,
+  created_at      timestamptz not null default now(),
+  sent_at         timestamptz
+);
+create index if not exists notification_queue_status_channel_created_idx on public.notification_queue (status, channel, created_at);
+alter table public.notification_queue enable row level security;
+revoke all on public.notification_queue from public, anon, authenticated;
+create table if not exists public.notification_dispatch_config (
+  id               integer primary key check (id = 1),
+  cron_secret_hash text not null
+);
+alter table public.notification_dispatch_config enable row level security;
+revoke all on public.notification_dispatch_config from public, anon, authenticated;
+-- notify_on_invite: queues one email for each new group invite. The dedupe key makes a repeated queue insert a no-op.
+create or replace function public.notify_on_invite()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  insert into public.notification_queue (channel, kind, recipient_email, payload, dedupe_key)
+  values (
+    'email',
+    'invite',
+    new.invited_email,
+    jsonb_build_object('group_id', new.group_id, 'invite_id', new.id),
+    'invite:' || new.id || ':email'
+  )
+  on conflict (dedupe_key) do nothing;
+  return new;
+end;
+$$;
+-- notify_on_reply: queues one reply email for the post author when someone else comments on an active comment.
+-- The payload carries group_id so the email can link to the group page that shows the post.
+create or replace function public.notify_on_reply()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_post_author uuid;
+  v_group_id    uuid;
+begin
+  if new.status <> 'active' then
+    return new;
+  end if;
+  select p.author_id, p.group_id into v_post_author, v_group_id
+  from public.posts p
+  where p.id = new.post_id;
+  if v_post_author is null or v_post_author = new.author_id then
+    return new;
+  end if;
+  insert into public.notification_queue (channel, kind, recipient_id, recipient_email, payload, dedupe_key)
+  values (
+    'email',
+    'reply',
+    v_post_author,
+    (select u.email from auth.users u where u.id = v_post_author),
+    jsonb_build_object('group_id', v_group_id, 'post_id', new.post_id, 'comment_id', new.id),
+    'reply:' || new.id || ':' || v_post_author || ':email'
+  )
+  on conflict (dedupe_key) do nothing;
+  return new;
+end;
+$$;
+revoke execute on function public.notify_on_invite() from public, anon, authenticated;
+revoke execute on function public.notify_on_reply() from public, anon, authenticated;
+drop trigger if exists group_invites_notify on public.group_invites;
+create trigger group_invites_notify
+  after insert on public.group_invites
+  for each row execute function public.notify_on_invite();
+drop trigger if exists comments_notify on public.comments;
+create trigger comments_notify
+  after insert on public.comments
+  for each row execute function public.notify_on_reply();
+-- enqueue_due_reminders: queues one reminder per recipient for active events that start within the window.
+-- Recipients are users who marked interest or volunteer, not the creator. Returns the number of rows inserted.
+create or replace function public.enqueue_due_reminders(_window interval default interval '24 hours')
+returns integer
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_count integer;
+begin
+  with recipients as (
+    select ei.event_id, ei.user_id from public.event_interests ei
+    union
+    select ev.event_id, ev.user_id from public.event_volunteers ev
+  )
+  insert into public.notification_queue (channel, kind, recipient_id, recipient_email, payload, dedupe_key)
+  select
+    'email',
+    'event_reminder',
+    r.user_id,
+    (select u.email from auth.users u where u.id = r.user_id),
+    jsonb_build_object('event_id', e.id, 'starts_at', e.starts_at),
+    'reminder:' || e.id || ':' || r.user_id || ':email'
+  from recipients r
+  join public.events e on e.id = r.event_id
+  where e.status = 'active'
+    and e.starts_at > now()
+    and e.starts_at <= now() + _window
+    and r.user_id <> e.creator_id
+  on conflict (dedupe_key) do nothing;
+  get diagnostics v_count = row_count;
+  return v_count;
+end;
+$$;
+revoke execute on function public.enqueue_due_reminders(interval) from public, anon, authenticated;
+-- assert_dispatch_secret: raises 42501 unless the secret hashes to the stored value. A missing config row or a null secret fails.
+create or replace function public.assert_dispatch_secret(_secret text)
+returns void
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_hash text;
+begin
+  select c.cron_secret_hash into v_hash
+  from public.notification_dispatch_config c
+  where c.id = 1;
+  if _secret is null or v_hash is null
+     or encode(sha256(convert_to(_secret, 'UTF8')), 'hex') <> v_hash then
+    raise exception 'bad dispatch secret' using errcode = '42501';
+  end if;
+end;
+$$;
+revoke execute on function public.assert_dispatch_secret(text) from public, anon, authenticated;
+-- refresh_notification_queue: checks the secret, then queues due reminders. Returns the number of rows inserted.
+create or replace function public.refresh_notification_queue(_secret text)
+returns integer
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  perform public.assert_dispatch_secret(_secret);
+  return public.enqueue_due_reminders();
+end;
+$$;
+revoke execute on function public.refresh_notification_queue(text) from public;
+grant execute on function public.refresh_notification_queue(text) to anon, authenticated;
+-- claim_notifications: checks the secret, then marks up to _limit due rows as 'sending' and returns them.
+-- A row is due when it is queued, or when an earlier claim has been 'sending' for over 10 minutes.
+-- Rows stop being claimed after 3 attempts.
+create or replace function public.claim_notifications(_secret text, _channels text[], _limit integer default 50)
+returns setof public.notification_queue
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  perform public.assert_dispatch_secret(_secret);
+  return query
+    with picked as (
+      select q.id
+      from public.notification_queue q
+      where q.channel = any(_channels)
+        and q.attempts < 3
+        and (
+          q.status = 'queued'
+          or (q.status = 'sending' and q.locked_at < now() - interval '10 minutes')
+        )
+      order by q.created_at
+      limit _limit
+      for update skip locked
+    )
+    update public.notification_queue n
+    set status = 'sending', attempts = n.attempts + 1, locked_at = now()
+    from picked
+    where n.id = picked.id
+    returning n.*;
+end;
+$$;
+revoke execute on function public.claim_notifications(text, text[], integer) from public;
+grant execute on function public.claim_notifications(text, text[], integer) to anon, authenticated;
+-- mark_notification: records one send. On success the row is 'sent'. On failure the row is retried
+-- ('queued') until attempts reaches 3, then it is 'failed'. Returns false when no row has that id.
+create or replace function public.mark_notification(_secret text, _id uuid, _ok boolean, _error text)
+returns boolean
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_count integer;
+begin
+  perform public.assert_dispatch_secret(_secret);
+  update public.notification_queue q
+  set status = case
+        when _ok then 'sent'
+        when q.attempts >= 3 then 'failed'
+        else 'queued'
+      end,
+      sent_at = case when _ok then now() else q.sent_at end,
+      last_error = case when _ok then null else _error end
+  where q.id = _id;
+  get diagnostics v_count = row_count;
+  return v_count > 0;
+end;
+$$;
+revoke execute on function public.mark_notification(text, uuid, boolean, text) from public;
+grant execute on function public.mark_notification(text, uuid, boolean, text) to anon, authenticated;

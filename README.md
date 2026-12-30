@@ -74,6 +74,30 @@ The database limits how fast each signed-in user can create content. The limits 
 
 When a limit is reached, the app shows "You are doing that too quickly. Try again later." Usage is kept in the `rate_limit_events` table. Old rows are not deleted yet.
 
+## Notifications and reminders
+
+Every notification is written to the `notification_queue` table, even when email is off. The queue holds three kinds: group invites, replies to your post, and event reminders for events you marked interested in or volunteered for that start within 24 hours. Rows contain ids and addresses only, never message text.
+
+Email is off until both `RESEND_API_KEY` and `EMAIL_FROM` are set. With email off, nothing is sent and the rows stay queued.
+
+Reminders are queued and sent by `POST /api/notifications/dispatch`. The scheduled workflow `.github/workflows/event-reminders.yml` calls it hourly. The route needs the `CRON_SECRET` bearer token. Set up the secret in three places:
+
+1. **App host:** set `CRON_SECRET` to a long random string in the host's environment variables. Also set `NEXT_PUBLIC_SITE_URL` to the public site URL, which the email links use.
+2. **GitHub:** add the same value as the repository secret `CRON_SECRET`. Add `NEXT_PUBLIC_SITE_URL` as a repository variable.
+3. **Database:** the database stores only a SHA-256 hash of the secret. In the Supabase SQL Editor, run this statement, replacing `<CRON_SECRET>` with the same value:
+
+   ```sql
+   insert into public.notification_dispatch_config (id, cron_secret_hash)
+   values (1, encode(sha256(convert_to('<CRON_SECRET>', 'UTF8')), 'hex'))
+   on conflict (id) do update set cron_secret_hash = excluded.cron_secret_hash;
+   ```
+
+To test the route, call it with curl. With email off, the response is `emailEnabled: false` and the queued rows stay in `notification_queue`:
+
+```powershell
+curl -X POST "https://your-site.example/api/notifications/dispatch" -H "Authorization: Bearer <CRON_SECRET>"
+```
+
 ## Deploying
 
 Deploy to Vercel or Cloudflare Pages. Set the two environment variables (`NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_ANON_KEY`) in the host dashboard.

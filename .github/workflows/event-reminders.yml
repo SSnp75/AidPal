@@ -1,0 +1,26 @@
+name: Event reminders
+# Queues due event reminders and sends queued email once an hour by calling the dispatch route.
+# Needs one repository secret: CRON_SECRET (same value as the app host's CRON_SECRET).
+# Needs one repository variable: NEXT_PUBLIC_SITE_URL (for example https://your-site.example).
+on:
+  schedule:
+    - cron: '17 * * * *'
+  workflow_dispatch:
+jobs:
+  dispatch:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Call POST /api/notifications/dispatch
+        env:
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+          SITE_URL: ${{ vars.NEXT_PUBLIC_SITE_URL }}
+        run: |
+          if [ -z "$CRON_SECRET" ]; then
+            echo "CRON_SECRET secret is not set" >&2
+            exit 1
+          fi
+          if [ -z "$SITE_URL" ]; then
+            echo "NEXT_PUBLIC_SITE_URL variable is not set" >&2
+            exit 1
+          fi
+          curl --fail-with-body -sS -X POST "$SITE_URL/api/notifications/dispatch" -H "Authorization: Bearer $CRON_SECRET"
