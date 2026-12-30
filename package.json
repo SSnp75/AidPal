@@ -11,9 +11,14 @@
     "test:watch": "vitest",
     "preview": "opennextjs-cloudflare build && opennextjs-cloudflare preview",
     "deploy": "opennextjs-cloudflare build && opennextjs-cloudflare deploy",
-    "cf-typegen": "wrangler types --env-interface CloudflareEnv cloudflare-env.d.ts"
+    "cf-typegen": "wrangler types --env-interface CloudflareEnv cloudflare-env.d.ts",
+    "mobile:sync": "npx cap sync",
+    "mobile:android": "npx cap open android",
+    "mobile:ios": "npx cap open ios"
   },
   "dependencies": {
+    "@capacitor/app": "^9.0.3",
+    "@capacitor/core": "^9.2.1",
     "@opennextjs/cloudflare": "^1.20.9",
     "@supabase/ssr": "^0.7.0",
     "@supabase/supabase-js": "^2.47.10",
@@ -24,6 +29,9 @@
     "web-push": "^4.0.0"
   },
   "devDependencies": {
+    "@capacitor/android": "^9.2.1",
+    "@capacitor/cli": "^9.2.1",
+    "@capacitor/ios": "^9.2.1",
     "@electric-sql/pglite": "0.6.4",
     "@tailwindcss/postcss": "^4",
     "@testing-library/dom": "^10.4.2",

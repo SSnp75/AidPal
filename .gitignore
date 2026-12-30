@@ -37,6 +37,10 @@ yarn-error.log*
 # vercel
 .vercel
 
+# Android signing (keep these out of git; store the keystore in a password manager)
+android/keystore.properties
+*.jks
+*.keystore
 # git worktrees (used for isolated feature builds)
 /.worktrees/
 
