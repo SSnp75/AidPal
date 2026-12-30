@@ -2687,18 +2687,6 @@ create policy event_covers_insert on storage.objects
     )
   );
 
--- Event creators can delete their event's cover files (account deletion removes them).
-drop policy if exists event_covers_delete on storage.objects;
-create policy event_covers_delete on storage.objects
-  for delete to authenticated
-  using (
-    bucket_id = 'event-covers'
-    and exists (
-      select 1 from public.events e
-      where e.id::text = (storage.foldername(name))[2]
-        and e.creator_id = auth.uid()
-    )
-  );
 -- A cover cannot be replaced once set (D7). The app sets it once, right after create.
 create or replace function public.guard_event_cover_write_once()
 returns trigger
@@ -4394,3 +4382,17 @@ create trigger reports_rate_limit
 -- Both functions are SECURITY DEFINER and run as their owner. No client role needs EXECUTE on them.
 revoke execute on function public.rate_limit_check(text, integer, interval) from public, anon, authenticated;
 revoke execute on function public.guard_rate_limit() from public, anon, authenticated;
+
+-- Event cover delete policy (phase-1 gate fix for FEAT-001). Incremental, idempotent. Apply after the sections above. Re-running this block changes nothing.
+-- Event creators can delete their event's cover files (account deletion removes them).
+drop policy if exists event_covers_delete on storage.objects;
+create policy event_covers_delete on storage.objects
+  for delete to authenticated
+  using (
+    bucket_id = 'event-covers'
+    and exists (
+      select 1 from public.events e
+      where e.id::text = (storage.foldername(name))[2]
+        and e.creator_id = auth.uid()
+    )
+  );
