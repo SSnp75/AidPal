@@ -142,6 +142,11 @@ export default function LeftSidebar({
               <span>Account settings</span>
             </Link>
           </li>
+          <li>
+            <Link href="/privacy" className={`${linkNavClass} min-h-11`}>
+              <span>Privacy</span>
+            </Link>
+          </li>
         </ul>
       </nav>
 
