@@ -2687,6 +2687,18 @@ create policy event_covers_insert on storage.objects
     )
   );
 
+-- Event creators can delete their event's cover files (account deletion removes them).
+drop policy if exists event_covers_delete on storage.objects;
+create policy event_covers_delete on storage.objects
+  for delete to authenticated
+  using (
+    bucket_id = 'event-covers'
+    and exists (
+      select 1 from public.events e
+      where e.id::text = (storage.foldername(name))[2]
+        and e.creator_id = auth.uid()
+    )
+  );
 -- A cover cannot be replaced once set (D7). The app sets it once, right after create.
 create or replace function public.guard_event_cover_write_once()
 returns trigger

@@ -115,9 +115,21 @@ export async function deleteMyAccount(
     pathsByBucket.set(row.bucket, paths);
   }
   for (const [bucket, paths] of pathsByBucket) {
-    const { error } = await supabase.storage.from(bucket).remove(paths);
+    const { data: removed, error } = await supabase.storage.from(bucket).remove(paths);
     if (error) {
       console.error("[deleteMyAccount] remove files", bucket, error.message);
+      return {
+        ok: false,
+        error: "Could not remove your uploaded files. Your account was not deleted. Try again.",
+      };
+    }
+    // Storage returns only the objects it removed. Fewer than requested means some were not deleted.
+    if ((removed?.length ?? 0) < paths.length) {
+      console.error(
+        "[deleteMyAccount] files not removed",
+        bucket,
+        `requested=${paths.length} removed=${removed?.length ?? 0}`
+      );
       return {
         ok: false,
         error: "Could not remove your uploaded files. Your account was not deleted. Try again.",
