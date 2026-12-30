@@ -2,9 +2,14 @@
 
 import { useActionState } from "react";
 import Link from "next/link";
+import Script from "next/script";
 import { signUp, type ActionResult } from "@/app/auth/actions";
 
-export default function RegisterForm() {
+export default function RegisterForm({
+  turnstileSiteKey = null,
+}: {
+  turnstileSiteKey?: string | null;
+}) {
   const [state, formAction, pending] = useActionState<
     ActionResult | null,
     FormData
@@ -136,6 +141,16 @@ export default function RegisterForm() {
               </p>
             )}
           </div>
+
+          {turnstileSiteKey && (
+            <>
+              <Script
+                src="https://challenges.cloudflare.com/turnstile/v0/api.js"
+                strategy="afterInteractive"
+              />
+              <div className="cf-turnstile" data-sitekey={turnstileSiteKey} />
+            </>
+          )}
 
           <button
             type="submit"

@@ -13,6 +13,7 @@ import {
 } from "@/lib/validation";
 import { ensureProfile } from "@/app/profile/actions";
 import { RESET_REQUEST_NOTICE } from "@/lib/auth-recovery";
+import { isTurnstileEnabled, verifyTurnstile } from "@/lib/turnstile";
 
 export type ActionResult =
   | { ok: true; notice?: string }
@@ -24,6 +25,24 @@ export async function signUp(
 ): Promise<ActionResult> {
   if (!isSupabaseConfigured()) {
     return { ok: false, error: "Supabase is not configured. See README.md." };
+  }
+
+  const turnstileEnv = {
+    TURNSTILE_SITE_KEY: process.env.TURNSTILE_SITE_KEY,
+    TURNSTILE_SECRET_KEY: process.env.TURNSTILE_SECRET_KEY,
+  };
+  if (isTurnstileEnabled(turnstileEnv)) {
+    const token = formData.get("cf-turnstile-response");
+    const passed = await verifyTurnstile({
+      token: typeof token === "string" ? token : "",
+      secret: process.env.TURNSTILE_SECRET_KEY as string,
+    });
+    if (!passed) {
+      return {
+        ok: false,
+        error: "Please complete the security check and try again.",
+      };
+    }
   }
 
   const rawEmail = formData.get("email");
