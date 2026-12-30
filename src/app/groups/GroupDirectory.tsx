@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useState } from "react";
 import { normalizeForMatch } from "@/lib/privacy-settings";
+import EmptyState from "@/components/EmptyState";
 
 export type GroupCard = {
   id: string;
@@ -91,7 +92,11 @@ export default function GroupDirectory({ groups, categories, countries, canCreat
       </div>
 
       {groups.length === 0 ? (
-        <p className="text-text-secondary">No public groups yet.</p>
+        <EmptyState
+          message="No public groups yet. Start one and invite people."
+          actionHref="/groups/new"
+          actionLabel="Create a group"
+        />
       ) : visible.length === 0 ? (
         <p role="status" className="rounded-xl border border-border bg-card p-6 text-text-primary">
           No groups match your search. Try another word or category.

@@ -9,6 +9,7 @@ import CancelRequestButton from "./CancelRequestButton";
 import RemoveFriendButton from "./RemoveFriendButton";
 import MessageFriendButton from "./MessageFriendButton";
 import FriendsSearch from "./FriendsSearch";
+import EmptyState from "@/components/EmptyState";
 import type { Friendship, Profile } from "@/types/db";
 
 type FriendshipRow = Pick<
@@ -96,7 +97,11 @@ export default async function FriendsPage({
           Friends
         </h2>
         {accepted.length === 0 ? (
-          <p className="text-text-secondary">No friends yet.</p>
+          <EmptyState
+            message="You have no friends yet. Join a group to meet people."
+            actionHref="/groups/browse"
+            actionLabel="Browse groups"
+          />
         ) : (
           <ul className="space-y-3">
             {accepted.map((r) => {

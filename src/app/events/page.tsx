@@ -5,6 +5,7 @@ import SupabaseNotConfigured from "@/components/SupabaseNotConfigured";
 import ScopeBadge from "@/components/ScopeBadge";
 import CreateEventForm from "@/components/CreateEventForm";
 import MyEventsPanel from "@/components/MyEventsPanel";
+import EmptyState from "@/components/EmptyState";
 import { resolveEventCovers } from "@/lib/event-cover";
 import type { Event } from "@/types/db";
 
@@ -120,7 +121,11 @@ export default async function EventsPage() {
         Available events
       </h2>
       {events.length === 0 ? (
-        <p className="text-text-secondary">No events yet.</p>
+        <EmptyState
+          message="No events yet. Create one for your group or for the public."
+          actionHref="/events/new"
+          actionLabel="Create an event"
+        />
       ) : (
         <ul className="space-y-3">
           {events.map((e) => {

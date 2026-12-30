@@ -2,6 +2,7 @@
 
 import { useState, useTransition } from "react";
 import { acceptGroupInvite, declineGroupInvite } from "@/app/groups/actions";
+import EmptyState from "@/components/EmptyState";
 
 export interface PendingInvite {
   id: string;
@@ -18,7 +19,18 @@ export default function InvitationList({ invites }: Props) {
   const [error, setError] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
 
-  if (invites.length === 0) return null;
+  if (invites.length === 0) {
+    return (
+      <div className="mb-6 rounded-2xl border border-border bg-card p-4 sm:p-5">
+        <EmptyState
+          heading="Invitations"
+          message="You have no pending invitations."
+          actionHref="/groups/browse"
+          actionLabel="Browse groups"
+        />
+      </div>
+    );
+  }
 
   function run(action: () => Promise<{ ok: boolean; error?: string }>) {
     setError(null);

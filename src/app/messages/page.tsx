@@ -4,6 +4,7 @@ import { isSupabaseConfigured } from "@/lib/supabase/config";
 import { createClient } from "@/lib/supabase/server";
 import SupabaseNotConfigured from "@/components/SupabaseNotConfigured";
 import Avatar from "@/components/dashboard/Avatar";
+import EmptyState from "@/components/EmptyState";
 import type {
   Conversation,
   ConversationMember,
@@ -143,10 +144,11 @@ export default async function MessagesPage() {
       <h1 className="text-2xl font-semibold text-text-primary mb-6">Messages</h1>
 
       {rows.length === 0 ? (
-        <p className="text-text-secondary">
-          No conversations yet. Message a friend from the Friends page, or open
-          a group&apos;s chat.
-        </p>
+        <EmptyState
+          message="No conversations yet. Message a friend from the Friends page, or open a group's chat."
+          actionHref="/friends"
+          actionLabel="Find friends"
+        />
       ) : (
         <>
           <section className="mb-8">
@@ -154,7 +156,11 @@ export default async function MessagesPage() {
               Direct messages
             </h2>
             {dmRows.length === 0 ? (
-              <p className="text-text-secondary">No direct messages yet.</p>
+              <EmptyState
+                message="No direct messages yet."
+                actionHref="/friends"
+                actionLabel="Message a friend"
+              />
             ) : (
               <ul className="space-y-3">
                 {dmRows.map(({ c, latest }) => {
@@ -187,7 +193,11 @@ export default async function MessagesPage() {
               Group chats
             </h2>
             {groupChatRows.length === 0 ? (
-              <p className="text-text-secondary">No group chats yet.</p>
+              <EmptyState
+                message="No group chats yet."
+                actionHref="/groups/browse"
+                actionLabel="Join a group"
+              />
             ) : (
               <ul className="space-y-3">
                 {groupChatRows.map(({ c, latest }) => {

@@ -41,6 +41,7 @@ export default function PostEditor({
     return (
       <div className="mb-1.5">
         <textarea
+          aria-label="Edit post"
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
           maxLength={2000}
