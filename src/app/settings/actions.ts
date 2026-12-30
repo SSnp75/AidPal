@@ -115,7 +115,21 @@ export async function deleteMyAccount(
     pathsByBucket.set(row.bucket, paths);
   }
   for (const [bucket, paths] of pathsByBucket) {
-    const { data: removed, error } = await supabase.storage.from(bucket).remove(paths);
+    const storage = supabase.storage.from(bucket);
+    // A file already gone from an earlier attempt counts as deleted. Only files that still exist can be short.
+    const existingPaths: string[] = [];
+    for (const path of paths) {
+      const { data: exists, error: existsError } = await storage.exists(path);
+      if (existsError) {
+        console.error("[deleteMyAccount] check file", bucket, existsError.message);
+        return {
+          ok: false,
+          error: "Could not remove your uploaded files. Your account was not deleted. Try again.",
+        };
+      }
+      if (exists) existingPaths.push(path);
+    }
+    const { data: removed, error } = await storage.remove(paths);
     if (error) {
       console.error("[deleteMyAccount] remove files", bucket, error.message);
       return {
@@ -123,12 +137,12 @@ export async function deleteMyAccount(
         error: "Could not remove your uploaded files. Your account was not deleted. Try again.",
       };
     }
-    // Storage returns only the objects it removed. Fewer than requested means some were not deleted.
-    if ((removed?.length ?? 0) < paths.length) {
+    // Storage returns only the objects it removed. Fewer than the existing ones means some were not deleted.
+    if ((removed?.length ?? 0) < existingPaths.length) {
       console.error(
         "[deleteMyAccount] files not removed",
         bucket,
-        `requested=${paths.length} removed=${removed?.length ?? 0}`
+        `existing=${existingPaths.length} removed=${removed?.length ?? 0}`
       );
       return {
         ok: false,
