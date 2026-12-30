@@ -101,13 +101,21 @@ curl -X POST "https://your-site.example/api/notifications/dispatch" -H "Authoriz
 ```
 
 ## Backups
-The workflow `.github/workflows/nightly-backup.yml` dumps the database every night at 03:30 UTC with `pg_dump` (the `public` and `auth` schemas) and uploads the dump as the workflow artifact `nightly-db-dump`.
+The workflow `.github/workflows/nightly-backup.yml` dumps the database every night at 03:30 UTC with `pg_dump` (the `public` and `auth` schemas), encrypts the dump with `openssl`, and uploads only the encrypted file as the workflow artifact `nightly-db-dump`.
+- Encryption: the dump is encrypted with AES-256-CBC, key derived with PBKDF2 (200,000 iterations). The plain dump is deleted before upload, so only `aidpal-<timestamp>.dump.enc` is stored.
+- The workflow needs the repository secret `BACKUP_PASSPHRASE`. Add it in GitHub under **Settings**, **Secrets and variables**, **Actions**. If the secret is empty, the run stops before the dump and uploads nothing.
+- Store the passphrase somewhere safe, outside GitHub, such as a password manager. A lost passphrase means the backup cannot be opened.
+- To decrypt a downloaded artifact:
+  ```sh
+  openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -in aidpal-<timestamp>.dump.enc -out aidpal-<timestamp>.dump
+  ```
+  Enter the passphrase when prompted, or pass it with `-pass env:BACKUP_PASSPHRASE`. The decrypted file is a `pg_dump` custom-format archive, so restore it with `pg_restore`, not `psql`.
 - The artifact is private to people with repository access. It is not published.
 - Retention is 7 days. Older dumps expire automatically.
 - The dump contains personal data: profiles, messages, and auth data including email addresses and password hashes.
 - Storage bucket files (photos, videos) are not in the dump. Back them up separately.
 - To download a run's dump, open the **Actions** tab, select **Nightly database backup**, open a run, and download the `nightly-db-dump` artifact under **Artifacts**. You can also start a run with **Run workflow**.
-- The workflow needs the repository secret `SUPABASE_DB_URL` (the Session pooler URI with the database password). The connection string is never printed to the logs.
+- The workflow also needs the repository secret `SUPABASE_DB_URL` (the Session pooler URI with the database password). The connection string is never printed to the logs.
 
 ## Deploying
 

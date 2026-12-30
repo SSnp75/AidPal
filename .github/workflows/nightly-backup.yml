@@ -1,20 +1,37 @@
 name: Nightly database backup
+
 # Dumps the Supabase Postgres database (public and auth schemas) every night at 03:30 UTC.
-# The dump holds personal data, including password hashes, so the artifact is
-# private to repository access and expires after 7 days. Storage bucket files
+# The dump holds personal data, including password hashes. The dump is encrypted with
+# openssl before upload, and only the encrypted file is kept as the artifact. The artifact
+# is private to repository access and expires after 7 days. Storage bucket files
 # (photos, videos) are not in the dump.
-# Needs one repository secret: SUPABASE_DB_URL (the Session pooler URI with the database password).
+# Needs two repository secrets:
+#   SUPABASE_DB_URL     the Session pooler URI with the database password.
+#   BACKUP_PASSPHRASE   the passphrase used to encrypt the dump. A lost passphrase means
+#                       the backup cannot be opened.
 on:
   schedule:
     - cron: '30 3 * * *'
   workflow_dispatch:
+
 permissions:
   contents: read
+
 jobs:
   dump:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
+      - name: Check backup passphrase
+        env:
+          BACKUP_PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
+        run: |
+          set -euo pipefail
+          if [ -z "$BACKUP_PASSPHRASE" ]; then
+            echo "BACKUP_PASSPHRASE secret is not set. Refusing to create an unencrypted backup." >&2
+            exit 1
+          fi
+
       - name: Dump
         env:
           SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
@@ -27,10 +44,22 @@ jobs:
           fi
           mkdir -p backup
           docker run --rm -e SUPABASE_DB_URL -v "$PWD/backup:/backup" postgres:17 sh -c 'pg_dump "$SUPABASE_DB_URL" --format=custom --no-owner --no-privileges --schema=public --schema=auth --file=/backup/aidpal-$(date -u +%Y%m%dT%H%M%SZ).dump'
+
+      - name: Encrypt and remove plain dump
+        env:
+          BACKUP_PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
+        run: |
+          set -euo pipefail
+          for dump in backup/*.dump; do
+            openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -salt -in "$dump" -out "$dump.enc" -pass env:BACKUP_PASSPHRASE
+            rm -f "$dump"
+          done
+          ls -l backup
+
       - name: Upload
         uses: actions/upload-artifact@v4
         with:
           name: nightly-db-dump
-          path: backup/*.dump
+          path: backup/*.dump.enc
           retention-days: 7
           if-no-files-found: error
