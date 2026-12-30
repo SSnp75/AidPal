@@ -8,6 +8,7 @@ import PushToggle from "./PushToggle";
 import { isPushEnabled } from "@/lib/push";
 import EmailForm from "./EmailForm";
 import DeleteAccountForm from "./DeleteAccountForm";
+import AppealsSection, { type AppealableItem } from "./AppealsSection";
 
 export default async function SettingsPage() {
   if (!isSupabaseConfigured()) {
@@ -29,6 +30,8 @@ export default async function SettingsPage() {
     .select("display_name")
     .eq("id", user.id)
     .maybeSingle<{ display_name: string }>();
+
+  const { data: appealable } = await supabase.rpc("my_appealable_items");
 
   return (
     <div className="mx-auto w-full max-w-2xl space-y-10 px-4 py-8">
@@ -62,6 +65,17 @@ export default async function SettingsPage() {
           <PushToggle vapidPublicKey={process.env.VAPID_PUBLIC_KEY ?? ""} />
         </section>
       )}
+
+      <section aria-labelledby="settings-appeals" className="space-y-4">
+        <h2 id="settings-appeals" className="text-lg font-semibold text-text-primary">
+          Appeals
+        </h2>
+        <p className="text-sm text-text-secondary">
+          If a report removed one of your posts, comments, or events, you can ask a platform admin
+          to restore it. You can appeal each item once.
+        </p>
+        <AppealsSection items={(appealable ?? []) as AppealableItem[]} />
+      </section>
 
       <section aria-labelledby="settings-data" className="space-y-4">
         <h2 id="settings-data" className="text-lg font-semibold text-text-primary">

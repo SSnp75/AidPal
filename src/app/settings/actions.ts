@@ -7,6 +7,8 @@ import { createClient } from "@/lib/supabase/server";
 import { validateDisplayName, validateEmail } from "@/lib/validation";
 import { validateSubscription } from "@/lib/push";
 import { isDeleteConfirmation } from "@/lib/account";
+import { validateAppealReason } from "@/lib/appeals";
+import { isReportTargetType, isUUID } from "@/lib/validation";
 import type { ActionResult } from "@/app/auth/actions";
 
 const NOT_CONFIGURED = "Supabase is not configured. See README.md.";
@@ -220,4 +222,46 @@ export async function removePushSubscription(endpoint: string): Promise<ActionRe
     return { ok: false, error: "Could not turn off push notifications. Try again." };
   }
   return { ok: true, notice: "Push notifications are off." };
+}
+
+export async function submitAppeal(
+  _prev: ActionResult | null,
+  formData: FormData
+): Promise<ActionResult> {
+  if (!isSupabaseConfigured()) {
+    return { ok: false, error: NOT_CONFIGURED };
+  }
+  const targetType = formData.get("targetType");
+  const targetId = formData.get("targetId");
+  if (!isReportTargetType(targetType) || typeof targetId !== "string" || !isUUID(targetId)) {
+    return { ok: false, error: "Invalid request." };
+  }
+  const reason = validateAppealReason(formData.get("reason"));
+  if (!reason.ok) {
+    return { ok: false, error: reason.error };
+  }
+
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) {
+    return { ok: false, error: "Sign in to appeal." };
+  }
+
+  const { error } = await supabase.rpc("submit_appeal", {
+    _target_type: targetType,
+    _target_id: targetId,
+    _reason: reason.value,
+  });
+  if (error) {
+    console.error("[submitAppeal]", error.message);
+    if (error.code === "23505") return { ok: false, error: "You already appealed this item." };
+    if (error.code === "42501") return { ok: false, error: "This item cannot be appealed." };
+    if (error.code === "22023") return { ok: false, error: "Invalid request." };
+    return { ok: false, error: "Could not send your appeal. Try again." };
+  }
+
+  revalidatePath("/settings");
+  return { ok: true, notice: "Appeal sent. A platform admin will review it." };
 }

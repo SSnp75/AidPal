@@ -4932,3 +4932,163 @@ end;
 $$;
 revoke execute on function public.mark_push_gone(text, text) from public;
 grant execute on function public.mark_push_gone(text, text) to anon, authenticated;
+-- Content appeals (FEAT-012). Incremental, idempotent. Apply after the sections above. Re-running this block changes nothing.
+-- The author of a suspended post, comment, or event can appeal once per item. The item needs a resolved report,
+-- which admin_review_target('suspend') creates. Group moderators read appeals for their group. Platform admins
+-- decide each appeal through decide_appeal, which calls admin_review_target ('restore' on accept, 'suspend' on deny).
+create table if not exists public.content_appeals (
+  id           uuid primary key default gen_random_uuid(),
+  appellant_id uuid not null references public.profiles(id) on delete cascade,
+  target_type  text not null check (target_type in ('post','comment','event')),
+  target_id    uuid not null,
+  group_id     uuid references public.groups(id) on delete cascade,
+  reason       text not null check (char_length(btrim(reason)) between 1 and 1000),
+  status       text not null default 'open' check (status in ('open','accepted','denied')),
+  created_at   timestamptz not null default now(),
+  decided_at   timestamptz,
+  decided_by   uuid references public.profiles(id) on delete set null,
+  unique (appellant_id, target_type, target_id)
+);
+alter table public.content_appeals enable row level security;
+revoke all on public.content_appeals from public, anon, authenticated;
+grant select on public.content_appeals to authenticated;
+drop policy if exists content_appeals_select on public.content_appeals;
+create policy content_appeals_select on public.content_appeals
+  for select to authenticated
+  using (
+    appellant_id = auth.uid()
+    or public.is_platform_admin()
+    or (group_id is not null and public.can_moderate_group(group_id))
+  );
+-- The caller's own suspended posts, comments, and events that have a resolved report. label is the first
+-- 80 characters of the caller's own text. appeal_status is the status of the caller's appeal, or null.
+create or replace function public.my_appealable_items()
+returns table (target_type text, target_id uuid, label text, appeal_status text)
+language sql
+security definer
+stable
+set search_path = public
+as $$
+  with mine as (
+    select 'post'::text as item_type, p.id as item_id, left(coalesce(p.body, ''), 80) as item_label, p.status as item_status
+      from public.posts p
+     where p.author_id = auth.uid()
+    union all
+    select 'comment'::text, c.id, left(coalesce(c.body, ''), 80), c.status
+      from public.comments c
+     where c.author_id = auth.uid()
+    union all
+    select 'event'::text, e.id, left(coalesce(e.title, ''), 80), e.status
+      from public.events e
+     where e.creator_id = auth.uid()
+  )
+  select m.item_type, m.item_id, m.item_label, a.status
+    from mine m
+    left join public.content_appeals a
+      on a.target_type = m.item_type
+     and a.target_id = m.item_id
+     and a.appellant_id = auth.uid()
+   where m.item_status = 'suspended'
+     and exists (
+       select 1 from public.reports r
+        where r.target_type = m.item_type
+          and r.target_id = m.item_id
+          and r.status = 'resolved'
+     )
+   order by m.item_type, m.item_id;
+$$;
+-- Files an appeal for the caller's own suspended item that has a resolved report. Returns the appeal id.
+-- A second appeal for the same item fails with 23505 from the unique constraint.
+create or replace function public.submit_appeal(_target_type text, _target_id uuid, _reason text)
+returns uuid
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_me     uuid := auth.uid();
+  v_reason text := btrim(_reason);
+  v_owner  uuid;
+  v_group  uuid;
+  v_status text;
+  v_id     uuid;
+begin
+  if v_me is null then
+    raise exception 'not signed in' using errcode = '42501';
+  end if;
+  if v_reason is null or char_length(v_reason) not between 1 and 1000 then
+    raise exception 'invalid reason' using errcode = '22023';
+  end if;
+  if _target_type = 'post' then
+    select p.author_id, p.group_id, p.status into v_owner, v_group, v_status
+      from public.posts p where p.id = _target_id;
+  elsif _target_type = 'comment' then
+    select c.author_id, p.group_id, c.status into v_owner, v_group, v_status
+      from public.comments c join public.posts p on p.id = c.post_id
+     where c.id = _target_id;
+  elsif _target_type = 'event' then
+    select e.creator_id, e.group_id, e.status into v_owner, v_group, v_status
+      from public.events e where e.id = _target_id;
+  else
+    raise exception 'invalid target type' using errcode = '22023';
+  end if;
+  if v_owner is distinct from v_me or v_status is distinct from 'suspended' then
+    raise exception 'this item cannot be appealed' using errcode = '42501';
+  end if;
+  if not exists (
+    select 1 from public.reports r
+     where r.target_type = _target_type
+       and r.target_id = _target_id
+       and r.status = 'resolved'
+  ) then
+    raise exception 'this item cannot be appealed' using errcode = '42501';
+  end if;
+  insert into public.content_appeals (appellant_id, target_type, target_id, group_id, reason)
+  values (v_me, _target_type, _target_id, v_group, v_reason)
+  returning id into v_id;
+  return v_id;
+end;
+$$;
+-- Platform admins only. accept restores the item and sets the appeal to 'accepted'. deny keeps the item
+-- suspended ('suspend' is a no-op on status) and sets the appeal to 'denied'. Only an open appeal can be decided.
+create or replace function public.decide_appeal(_appeal uuid, _decision text)
+returns boolean
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_appeal public.content_appeals%rowtype;
+begin
+  if not public.is_platform_admin() then
+    raise exception 'not a platform admin' using errcode = '42501';
+  end if;
+  if _decision not in ('accept','deny') then
+    raise exception 'invalid decision' using errcode = '22023';
+  end if;
+  select a.* into v_appeal from public.content_appeals a where a.id = _appeal for update;
+  if not found then
+    raise exception 'appeal not found' using errcode = 'P0002';
+  end if;
+  if v_appeal.status <> 'open' then
+    raise exception 'appeal is not open' using errcode = '22023';
+  end if;
+  perform public.admin_review_target(
+    v_appeal.target_type,
+    v_appeal.target_id,
+    case when _decision = 'accept' then 'restore' else 'suspend' end
+  );
+  update public.content_appeals
+     set status = case when _decision = 'accept' then 'accepted' else 'denied' end,
+         decided_at = now(),
+         decided_by = auth.uid()
+   where id = _appeal;
+  return true;
+end;
+$$;
+revoke execute on function public.my_appealable_items() from public, anon;
+grant execute on function public.my_appealable_items() to authenticated;
+revoke execute on function public.submit_appeal(text, uuid, text) from public, anon;
+grant execute on function public.submit_appeal(text, uuid, text) to authenticated;
+revoke execute on function public.decide_appeal(uuid, text) from public, anon;
+grant execute on function public.decide_appeal(uuid, text) to authenticated;
