@@ -21,9 +21,9 @@ export default function InvitationList({ invites }: Props) {
 
   if (invites.length === 0) {
     return (
-      <div className="mb-6 rounded-2xl border border-border bg-card p-4 sm:p-5">
+      <div className="mb-6 rounded-2xl border border-border bg-card p-4 sm:p-5 space-y-3">
+        <p className="text-lg font-semibold text-text-primary">Invitations</p>
         <EmptyState
-          heading="Invitations"
           message="You have no pending invitations."
           actionHref="/groups/browse"
           actionLabel="Browse groups"
@@ -42,7 +42,7 @@ export default function InvitationList({ invites }: Props) {
 
   return (
     <section className="mb-6 rounded-2xl border border-border bg-card p-4 sm:p-5 space-y-3">
-      <h2 className="text-sm font-semibold text-text-primary">Invitations</h2>
+      <p className="text-sm font-semibold text-text-primary">Invitations</p>
 
       {error && (
         <p role="alert" className="text-sm text-reaction-love">

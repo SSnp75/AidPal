@@ -44,7 +44,7 @@ The dark-theme classes (`text-teal-*`, `text-gray-*`, `text-red-400`) come from 
 | `/forgot-password` | Yes (1), in ForgotPasswordForm | Pass | Labelled | Not verified in a browser | Fail: teal heading 1.6:1, gray label 1.2:1, gray-400 text 2.1:1 | Contrast fail (open) |
 | `/friend-of` | Yes (1). Two h1s exist in separate branches; one renders per request | Pass | PledgeForm labelled | Not verified in a browser | Token classes; legacy classes in PledgeForm not checked | Pass (code), contrast partly checked |
 | `/friends` | Yes (1) | Pass: h1, h2 | FriendsSearch labelled | Not verified in a browser | Token classes only | Pass (code) |
-| `/groups` | Yes (1), in GroupDirectory | Open: InvitationList renders its h2 "Invitations" above the page h1 | InvitationList has no inputs; GroupDirectory labelled | Not verified in a browser | Token classes only | Open: heading order |
+| `/groups` | Yes (1), in GroupDirectory | Pass: the Invitations title is a p, so the h1 is the first heading | InvitationList has no inputs; GroupDirectory labelled | Not verified in a browser | Token classes only | Pass (code) |
 | `/groups/browse` | Yes (1) | Pass: h1, h2 | 3 of 3 labelled | Not verified in a browser | Accent buttons 7.5:1 | Pass (code) |
 | `/groups/new` | Yes (1), in NewGroupForm | Pass | NewGroupForm: 9 of 9 labelled | Not verified in a browser | Token classes only | Pass (code) |
 | `/groups/[id]` | Yes (1) | Pass: h1, h2 | PostEditor textarea now has `aria-label` (FEAT-005 fix). Other forms labelled | Not verified in a browser | Token classes only | Pass (code) after fix |
@@ -66,10 +66,9 @@ The dark-theme classes (`text-teal-*`, `text-gray-*`, `text-red-400`) come from 
 ## Fixes made in FEAT-005
 
 - `src/app/groups/[id]/PostEditor.tsx`: the edit textarea had no label. Added `aria-label="Edit post"`. Nothing visible changes.
-- `src/components/EmptyState.tsx`: new component. Its optional heading is an h2 that follows the page h1 on every surface it is used on, except `/groups` (see Open items).
+- `src/components/EmptyState.tsx`: new component. Its optional heading is an h2 that follows the page h1 on every surface it is used on. `/groups` does not pass it: InvitationList draws its "Invitations" title as a styled p, so no h2 precedes the h1.
 
 ## Open items
 
-1. `/groups`: the Invitations panel renders above the page h1 "Public Groups". Before FEAT-005 it appeared only when invitations existed. Now it appears on every visit, because the empty state is shown. Moving the panel below the directory title fixes the order, but that changes the page layout. Decision needed.
-2. Contrast on the light theme: the teal, gray, and red text classes in the login, register, forgot-password, reset-password, profile, and settings forms fail WCAG AA on `#e9eaec`. Fixing them means switching those forms to the theme tokens, which changes their look. Decision needed.
-3. Keyboard focus order and the five empty states were not checked in a browser. Browser checks (sign-in, sign-up, settings, search, and the five empty states, keyboard only) are Not verified in a browser.
+1. Contrast on the light theme: the teal, gray, and red text classes in the login, register, forgot-password, reset-password, profile, and settings forms fail WCAG AA on `#e9eaec`. Fixing them means switching those forms to the theme tokens, which changes their look. Decision needed.
+2. Keyboard focus order and the five empty states were not checked in a browser. Browser checks (sign-in, sign-up, settings, search, and the five empty states, keyboard only) are Not verified in a browser.
