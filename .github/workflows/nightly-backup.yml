@@ -1,0 +1,36 @@
+name: Nightly database backup
+# Dumps the Supabase Postgres database (public and auth schemas) every night at 03:30 UTC.
+# The dump holds personal data, including password hashes, so the artifact is
+# private to repository access and expires after 7 days. Storage bucket files
+# (photos, videos) are not in the dump.
+# Needs one repository secret: SUPABASE_DB_URL (the Session pooler URI with the database password).
+on:
+  schedule:
+    - cron: '30 3 * * *'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  dump:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Dump
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+        # postgres:17 matches the server major version, so pg_dump is never older than the server.
+        run: |
+          set -euo pipefail
+          if [ -z "$SUPABASE_DB_URL" ]; then
+            echo "SUPABASE_DB_URL secret is not set" >&2
+            exit 1
+          fi
+          mkdir -p backup
+          docker run --rm -e SUPABASE_DB_URL -v "$PWD/backup:/backup" postgres:17 sh -c 'pg_dump "$SUPABASE_DB_URL" --format=custom --no-owner --no-privileges --schema=public --schema=auth --file=/backup/aidpal-$(date -u +%Y%m%dT%H%M%SZ).dump'
+      - name: Upload
+        uses: actions/upload-artifact@v4
+        with:
+          name: nightly-db-dump
+          path: backup/*.dump
+          retention-days: 7
+          if-no-files-found: error

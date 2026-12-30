@@ -100,6 +100,15 @@ To test the route, call it with curl. With email off, the response is `emailEnab
 curl -X POST "https://your-site.example/api/notifications/dispatch" -H "Authorization: Bearer <CRON_SECRET>"
 ```
 
+## Backups
+The workflow `.github/workflows/nightly-backup.yml` dumps the database every night at 03:30 UTC with `pg_dump` (the `public` and `auth` schemas) and uploads the dump as the workflow artifact `nightly-db-dump`.
+- The artifact is private to people with repository access. It is not published.
+- Retention is 7 days. Older dumps expire automatically.
+- The dump contains personal data: profiles, messages, and auth data including email addresses and password hashes.
+- Storage bucket files (photos, videos) are not in the dump. Back them up separately.
+- To download a run's dump, open the **Actions** tab, select **Nightly database backup**, open a run, and download the `nightly-db-dump` artifact under **Artifacts**. You can also start a run with **Run workflow**.
+- The workflow needs the repository secret `SUPABASE_DB_URL` (the Session pooler URI with the database password). The connection string is never printed to the logs.
+
 ## Deploying
 
 Deploy to Vercel or Cloudflare Pages. Set the two environment variables (`NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_ANON_KEY`) in the host dashboard.
