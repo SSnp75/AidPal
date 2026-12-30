@@ -11,6 +11,7 @@ import ReportButton from "@/components/ReportButton";
 import { addTask, assignTask, deleteTask } from "@/app/events/actions";
 import { resolveEventCovers } from "@/lib/event-cover";
 import type { Event, EventTask, TaskStatus, Profile } from "@/types/db";
+import { formatCountsLine } from "@/lib/organizer-counts";
 
 const STATUS_ORDER: TaskStatus[] = ["todo", "in_progress", "done"];
 const STATUS_LABELS: Record<TaskStatus, string> = {
@@ -62,6 +63,8 @@ export default async function EventDetailPage({
   // Tasks, volunteers, and management need a signed-in viewer. Anonymous
   // visitors see the public event details only.
   let canManage = false;
+  // RSVP counts for owners, moderators, and creators (event_rsvp_counts raises 42501 for others).
+  let rsvpCounts: Record<string, number> | null = null;
   let tasks: EventTask[] = [];
   let volunteers: { user_id: string; pledged_hours: number }[] = [];
   if (viewer) {
@@ -69,6 +72,14 @@ export default async function EventDetailPage({
       eid: id,
     });
     canManage = Boolean(canManageData);
+    const { data: rsvpData, error: rsvpError } = await supabase.rpc(
+      "event_rsvp_counts",
+      { _event: id }
+    );
+    if (!rsvpError && rsvpData && typeof rsvpData === "object") {
+      const r = rsvpData as { interested?: number; volunteers?: number };
+      rsvpCounts = { interested: r.interested ?? 0, volunteers: r.volunteers ?? 0 };
+    }
 
     const [tasksRes, volunteersRes] = await Promise.all([
       supabase
@@ -304,6 +315,11 @@ export default async function EventDetailPage({
         {canManage && (
           <p className="mt-3 text-sm text-text-secondary">
             Total pledged: {totalHours} {totalHours === 1 ? "hour" : "hours"}
+          </p>
+        )}
+        {rsvpCounts && (
+          <p className="mt-3 text-sm text-text-secondary">
+            {formatCountsLine("", rsvpCounts, ", ")}
           </p>
         )}
       </section>

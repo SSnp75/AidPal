@@ -4642,3 +4642,56 @@ end;
 $$;
 revoke execute on function public.mark_notification(text, uuid, boolean, text) from public;
 grant execute on function public.mark_notification(text, uuid, boolean, text) to anon, authenticated;
+-- ============================================================
+-- Organizer counts (FEAT-008). Incremental, idempotent. Apply after the sections above. Re-running this block changes nothing.
+-- Both functions are security definer and compute counts only after their own permission check, so
+-- a viewer who is not an organizer never gets a count. Each one raises 42501 when the check fails.
+
+create or replace function public.group_organizer_counts(_group uuid)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+stable
+as $$
+begin
+  if not public.can_moderate_group(_group) then
+    raise exception 'not a group moderator' using errcode = '42501';
+  end if;
+  return jsonb_build_object(
+    'members', (select count(*) from group_members gm where gm.group_id = _group),
+    'moderators', (select count(*) from group_members gm
+                    where gm.group_id = _group and gm.role in ('moderator','owner'))
+  );
+end;
+$$;
+revoke execute on function public.group_organizer_counts(uuid) from public, anon;
+grant execute on function public.group_organizer_counts(uuid) to authenticated;
+
+create or replace function public.event_rsvp_counts(_event uuid)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+stable
+as $$
+declare
+  v_scope text;
+  v_group uuid;
+begin
+  select e.scope, e.group_id into v_scope, v_group
+    from events e where e.id = _event;
+  if not (
+    public.can_manage_event(_event)
+    or (v_scope = 'group' and public.can_moderate_group(v_group))
+  ) then
+    raise exception 'not an event organizer' using errcode = '42501';
+  end if;
+  return jsonb_build_object(
+    'interested', (select count(*) from event_interests ei where ei.event_id = _event),
+    'volunteers', (select count(*) from event_volunteers ev where ev.event_id = _event)
+  );
+end;
+$$;
+revoke execute on function public.event_rsvp_counts(uuid) from public, anon;
+grant execute on function public.event_rsvp_counts(uuid) to authenticated;

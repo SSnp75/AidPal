@@ -36,6 +36,7 @@ import { canLeaveGroup } from "@/lib/affinity";
 import type { Group, Post, Media, Comment, Profile, ReactionType, Country, GroupCategory, GroupTag } from "@/types/db";
 import { formatSuspendedUntil } from "@/lib/suspension";
 import type { SuspensionActor } from "@/lib/suspension";
+import { formatCountsLine } from "@/lib/organizer-counts";
 
 export default async function GroupDetailPage({
   params,
@@ -103,6 +104,20 @@ export default async function GroupDetailPage({
   if (user) {
     const { data } = await supabase.rpc("can_moderate_content", { _group: id });
     canModerateContent = data === true;
+  }
+
+  // Organizer counts. group_organizer_counts raises 42501 for everyone except owners and
+  // moderators, so an error leaves the card hidden.
+  let organizerCounts: Record<string, number> | null = null;
+  if (user) {
+    const { data: countsData, error: countsError } = await supabase.rpc(
+      "group_organizer_counts",
+      { _group: id }
+    );
+    if (!countsError && countsData && typeof countsData === "object") {
+      const c = countsData as { members?: number; moderators?: number };
+      organizerCounts = { members: c.members ?? 0, moderators: c.moderators ?? 0 };
+    }
   }
 
   // Suspension tier for this viewer in this group. It mirrors the database rules, and the
@@ -480,6 +495,15 @@ export default async function GroupDetailPage({
             canEdit={isMember}
           />
         </header>
+
+        {organizerCounts && (
+          <section className="rounded-2xl border border-border bg-card p-4">
+            <h2 className="text-sm font-semibold text-text-primary">Organizers only</h2>
+            <p className="mt-1 text-sm text-text-secondary">
+              {formatCountsLine("", organizerCounts)}
+            </p>
+          </section>
+        )}
 
         {/* Join / Post controls */}
         {user ? (
