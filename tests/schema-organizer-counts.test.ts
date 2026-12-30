@@ -47,6 +47,7 @@ const OUTSIDER = "44444444-4444-4444-8444-444444444444";
 const GROUP = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const GROUP_EVENT = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
 const SOLO_EVENT = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
+const MODERATOR_GROUP_EVENT = "dddddddd-dddd-4ddd-8ddd-dddddddddddd";
 
 let db: PGlite;
 
@@ -98,10 +99,13 @@ beforeAll(async () => {
       ('${GROUP}', '${OWNER}', 'owner'), ('${GROUP}', '${MODERATOR}', 'moderator'), ('${GROUP}', '${MEMBER}', 'member');
     insert into public.events (id, creator_id, group_id, scope, title) values
       ('${GROUP_EVENT}', '${OWNER}', '${GROUP}', 'group', 'Trail clean-up'),
-      ('${SOLO_EVENT}', '${MEMBER}', null, 'individual', 'Bake sale');
+      ('${SOLO_EVENT}', '${MEMBER}', null, 'individual', 'Bake sale'),
+      ('${MODERATOR_GROUP_EVENT}', '${MODERATOR}', '${GROUP}', 'group', 'Park picnic');
     insert into public.event_interests (event_id, user_id) values
-      ('${GROUP_EVENT}', '${OWNER}'), ('${GROUP_EVENT}', '${MEMBER}'), ('${GROUP_EVENT}', '${OUTSIDER}');
-    insert into public.event_volunteers (event_id, user_id) values ('${GROUP_EVENT}', '${MODERATOR}');
+      ('${GROUP_EVENT}', '${OWNER}'), ('${GROUP_EVENT}', '${MEMBER}'), ('${GROUP_EVENT}', '${OUTSIDER}'),
+      ('${MODERATOR_GROUP_EVENT}', '${MEMBER}');
+    insert into public.event_volunteers (event_id, user_id) values
+      ('${GROUP_EVENT}', '${MODERATOR}'), ('${MODERATOR_GROUP_EVENT}', '${OWNER}');
   `);
 }, 120_000);
 
@@ -155,6 +159,14 @@ describe("event_rsvp_counts", () => {
     expect(result.rows).toEqual([{ counts: { interested: 3, volunteers: 1 } }]);
   });
 
+  it("returns counts to the group owner for a group event the owner did not create", async () => {
+    // OWNER is not the creator (MODERATOR is), so this passes through can_manage_event's
+    // group-owner branch rather than its creator branch.
+    const result = await asUser("authenticated", OWNER, "select public.event_rsvp_counts($1) as counts", [
+      MODERATOR_GROUP_EVENT,
+    ]);
+    expect(result.rows).toEqual([{ counts: { interested: 1, volunteers: 1 } }]);
+  });
   it("raises 42501 for an ordinary group member on a group event", async () => {
     await expectSqlstate(
       asUser("authenticated", MEMBER, "select public.event_rsvp_counts($1)", [GROUP_EVENT]),
