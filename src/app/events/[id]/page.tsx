@@ -196,6 +196,14 @@ export default async function EventDetailPage({
           </h1>
           <ScopeBadge scope={event.scope} />
         </div>
+        {event.starts_at && (
+          <a
+            href={"/events/" + event.id + "/ics"}
+            className={"mt-2 inline-block text-sm " + linkClass}
+          >
+            Add to calendar (.ics)
+          </a>
+        )}
         {event.description && (
           <p className="mt-2 whitespace-pre-wrap text-text-secondary">
             {event.description}
